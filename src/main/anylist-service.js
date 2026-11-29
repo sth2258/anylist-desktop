@@ -38,9 +38,9 @@ class AnyListService {
     // Prime caches so getListById / recipes / events work for mutations.
     await any.getLists();
 
-    any.on('lists-update', (lists) => {
+    any.on('lists-update', () => {
       if (typeof this.onListsUpdate === 'function') {
-        this.onListsUpdate(lists.map((l) => serializeList(l)));
+        this.onListsUpdate(this._enrichLists());
       }
     });
 
@@ -69,8 +69,23 @@ class AnyListService {
 
   async getLists() {
     const any = this._ensure();
-    const lists = await any.getLists();
-    return lists.map((l) => serializeList(l));
+    await any.getLists();
+    return this._enrichLists();
+  }
+
+  /**
+   * Build serialized lists from the library's wrapper objects, enriched with
+   * category metadata read from the raw decoded user-data (which the wrapper
+   * classes discard).
+   */
+  _enrichLists() {
+    const any = this.any;
+    const meta = buildCategoryMeta(any._userData);
+    return (any.lists || []).map((list) => enrichList(list, meta[list.identifier]));
+  }
+
+  _enrichOne(listId) {
+    return this._enrichLists().find((l) => l.identifier === listId);
   }
 
   async addItem({ listId, name, quantity, details }) {
@@ -95,12 +110,12 @@ class AnyListService {
         changed = true;
       }
       if (changed) await existing.save();
-      return serializeList(list);
+      return this._enrichOne(list.identifier);
     }
 
     const item = any.createItem({ name, quantity, details });
     await list.addItem(item);
-    return serializeList(list);
+    return this._enrichOne(list.identifier);
   }
 
   async updateItem({ listId, itemId, changes }) {
@@ -116,7 +131,7 @@ class AnyListService {
     if (changes.checked !== undefined) item.checked = Boolean(changes.checked);
 
     await item.save();
-    return serializeList(list);
+    return this._enrichOne(list.identifier);
   }
 
   async removeItem({ listId, itemId }) {
@@ -126,7 +141,7 @@ class AnyListService {
     const item = list.getItemById(itemId);
     if (!item) throw new Error('Item not found.');
     await list.removeItem(item);
-    return serializeList(list);
+    return this._enrichOne(list.identifier);
   }
 
   async uncheckAll({ listId }) {
@@ -140,7 +155,7 @@ class AnyListService {
         item._checked = false;
       }
     }
-    return serializeList(list);
+    return this._enrichOne(list.identifier);
   }
 
   // ---- Recipes -------------------------------------------------------------
@@ -207,11 +222,129 @@ function serializeItem(item) {
   };
 }
 
-function serializeList(list) {
+function prettySystemCategory(s) {
+  if (!s) return 'Other';
+  // System categories can arrive as "PBSystemCategory-Produce" etc.
+  const cleaned = String(s).replace(/^.*?-/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+  return cleaned || 'Other';
+}
+
+/**
+ * Build per-list category metadata from the raw decoded user-data response.
+ * Returns: { [listId]: { itemCategory: {itemId: {id,name}}, order: [catId],
+ *            hideCategories, hideCompleted } }
+ */
+function buildCategoryMeta(raw) {
+  const result = {};
+  if (!raw) return result;
+
+  const settingsByList = {};
+  for (const s of (raw.listSettingsResponse && raw.listSettingsResponse.settings) || []) {
+    settingsByList[s.listId] = s;
+  }
+
+  const respByList = {};
+  for (const r of (raw.shoppingListsResponse && raw.shoppingListsResponse.listResponses) || []) {
+    respByList[r.listId] = r;
+  }
+
+  const userCatByMatch = {};
+  for (const c of (raw.userCategoriesResponse && raw.userCategoriesResponse.categories) || []) {
+    if (c.categoryMatchId) userCatByMatch[c.categoryMatchId] = c;
+  }
+
+  for (const list of (raw.shoppingListsResponse && raw.shoppingListsResponse.newLists) || []) {
+    const settings = settingsByList[list.identifier];
+    const resp = respByList[list.identifier];
+    const groups = ((resp && resp.categoryGroupResponses) || [])
+      .map((g) => g.categoryGroup)
+      .filter(Boolean);
+
+    const activeGroupId = settings && settings.listCategoryGroupId;
+    const group = groups.find((g) => g.identifier === activeGroupId) || groups[0];
+
+    const categoriesById = {};
+    let order = [];
+    if (group) {
+      for (const cat of group.categories || []) {
+        categoriesById[cat.identifier] = {
+          id: cat.identifier,
+          name: cat.name || prettySystemCategory(cat.systemCategory),
+          sortIndex: typeof cat.sortIndex === 'number' ? cat.sortIndex : 0,
+        };
+      }
+      const orderingId = settings && settings.selectedCategoryOrdering;
+      const orderings = (settings && settings.categoryOrderings) || [];
+      const ordering =
+        orderings.find((o) => o.identifier === orderingId) ||
+        orderings.find((o) => o.identifier === (group && group.identifier));
+      if (ordering && ordering.categories && ordering.categories.length) {
+        order = ordering.categories.slice();
+      } else {
+        order = Object.values(categoriesById)
+          .sort((a, b) => a.sortIndex - b.sortIndex)
+          .map((c) => c.id);
+      }
+    }
+
+    const itemCategory = {};
+    for (const item of list.items || []) {
+      itemCategory[item.identifier] = resolveItemCategory(item, activeGroupId, categoriesById, userCatByMatch);
+    }
+
+    result[list.identifier] = {
+      itemCategory,
+      order,
+      hideCategories: Boolean(settings && settings.shouldHideCategories),
+      hideCompleted: Boolean(settings && settings.shouldHideCompletedItems),
+    };
+  }
+
+  return result;
+}
+
+function resolveItemCategory(item, activeGroupId, categoriesById, userCatByMatch) {
+  // 1. Modern path: explicit category assignment within the active group.
+  const assigns = item.categoryAssignments || [];
+  let assign = assigns.find((a) => a.categoryGroupId === activeGroupId && a.categoryId);
+  if (!assign) assign = assigns.find((a) => a.categoryId);
+  if (assign && categoriesById[assign.categoryId]) {
+    const c = categoriesById[assign.categoryId];
+    return { id: c.id, name: c.name };
+  }
+
+  // 2. Legacy free-text category string.
+  if (item.category) {
+    return { id: 'legacy:' + item.category, name: item.category };
+  }
+
+  // 3. Legacy categoryMatchId -> user category.
+  if (item.categoryMatchId && userCatByMatch[item.categoryMatchId]) {
+    const uc = userCatByMatch[item.categoryMatchId];
+    return { id: 'uc:' + item.categoryMatchId, name: uc.name || prettySystemCategory(uc.systemCategory) };
+  }
+
+  return null; // uncategorized
+}
+
+function enrichList(list, meta) {
+  const m = meta || {};
+  const itemCategory = m.itemCategory || {};
+  const items = (list.items || []).map((it) => {
+    const cat = itemCategory[it.identifier] || null;
+    return {
+      ...serializeItem(it),
+      categoryId: cat ? cat.id : null,
+      category: cat ? cat.name : null,
+    };
+  });
   return {
     identifier: list.identifier,
     name: list.name,
-    items: (list.items || []).map(serializeItem),
+    items,
+    categoryOrder: m.order || [],
+    hideCategories: Boolean(m.hideCategories),
+    hideCompleted: Boolean(m.hideCompleted),
   };
 }
 

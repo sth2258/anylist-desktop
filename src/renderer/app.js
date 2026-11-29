@@ -204,6 +204,39 @@ function renderError(err) {
 
 // ---- Lists view ------------------------------------------------------------
 
+// Group unchecked items by their AnyList category, ordered by the list's aisle
+// ordering. Uncategorized items fall to the bottom. If the list has categories
+// hidden (or has none), returns a single unnamed group.
+function groupItemsByCategory(list, items) {
+  if (list.hideCategories) {
+    return [{ id: null, name: null, items }];
+  }
+  const groups = new Map();
+  for (const it of items) {
+    const key = it.categoryId || '__uncat__';
+    if (!groups.has(key)) {
+      groups.set(key, { id: it.categoryId || null, name: it.category || null, items: [] });
+    }
+    groups.get(key).items.push(it);
+  }
+
+  // If nothing has a category, don't show a single "Uncategorized" header.
+  if (groups.size === 1 && groups.has('__uncat__')) {
+    return [{ id: null, name: null, items }];
+  }
+
+  const order = list.categoryOrder || [];
+  const rank = (g) => {
+    if (!g.id) return Number.MAX_SAFE_INTEGER; // uncategorized last
+    const i = order.indexOf(g.id);
+    return i === -1 ? Number.MAX_SAFE_INTEGER - 1 : i;
+  };
+  return Array.from(groups.values()).sort((a, b) => {
+    const r = rank(a) - rank(b);
+    return r !== 0 ? r : (a.name || 'Uncategorized').localeCompare(b.name || 'Uncategorized');
+  }).map((g) => ({ ...g, name: g.name || 'Uncategorized' }));
+}
+
 function renderLists() {
   const content = $('#content');
   if (!state.lists.length) {
@@ -225,6 +258,7 @@ function renderLists() {
 
   const active = list.items.filter((i) => !i.checked);
   const done = list.items.filter((i) => i.checked);
+  const groups = groupItemsByCategory(list, active);
 
   const renderItem = (it) => `
     <div class="item-row ${it.checked ? 'done' : ''}" data-item="${esc(it.identifier)}">
@@ -237,6 +271,20 @@ function renderLists() {
       <button class="item-remove" data-act="remove" title="Remove">×</button>
     </div>`;
 
+  const groupsHtml = groups
+    .map((g) => {
+      const header = g.name
+        ? `<div class="cat-header"><span>${esc(g.name)}</span><span class="cat-count">${g.items.length}</span></div>`
+        : '';
+      return `<div class="cat-group">${header}${g.items.map(renderItem).join('')}</div>`;
+    })
+    .join('');
+
+  const subtitle =
+    active.length === 0 && done.length === 0
+      ? ''
+      : `${active.length} item${active.length === 1 ? '' : 's'}${done.length ? ` · ${done.length} checked` : ''}`;
+
   content.innerHTML = `
     <aside class="subpane">
       <div class="subpane-header">Lists</div>
@@ -244,7 +292,10 @@ function renderLists() {
     </aside>
     <div class="main-pane">
       <div class="main-header">
-        <h2>${esc(list.name)}</h2>
+        <div class="header-title">
+          <h2>${esc(list.name)}</h2>
+          ${subtitle ? `<div class="header-sub">${subtitle}</div>` : ''}
+        </div>
         <div class="header-actions">
           ${done.length ? '<button class="btn btn-sm" id="uncheck-all">Uncheck All</button>' : ''}
         </div>
@@ -255,10 +306,13 @@ function renderLists() {
         <button class="btn btn-primary" id="add-item-btn">Add</button>
       </div>
       <div class="items">
-        ${active.map(renderItem).join('')}
-        ${done.length ? `<div class="subpane-header" style="padding:16px 8px 6px;">${done.length} checked</div>` : ''}
-        ${done.map(renderItem).join('')}
-        ${!list.items.length ? '<div class="empty" style="padding:50px;"><div class="big">🛒</div><div>This list is empty.</div></div>' : ''}
+        ${groupsHtml}
+        ${done.length ? `
+          <div class="checked-section">
+            <div class="cat-header checked-head"><span>Checked</span><span class="cat-count">${done.length}</span></div>
+            ${done.map(renderItem).join('')}
+          </div>` : ''}
+        ${!list.items.length ? '<div class="empty" style="padding:60px;"><div class="big">🛒</div><div>This list is empty.</div><div class="empty-hint">Add your first item above.</div></div>' : ''}
       </div>
     </div>`;
 
