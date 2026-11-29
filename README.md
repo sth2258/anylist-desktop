@@ -21,7 +21,30 @@ reverse-engineered [`anylist`](https://github.com/codetheweb/anylist) API librar
 - **Native touches** — hidden-inset title bar, system fonts, automatic light/dark
   mode, and credentials stored in the macOS Keychain via Electron `safeStorage`.
 
-## Running
+## Install
+
+### Homebrew (recommended)
+
+```bash
+brew install --cask sth2258/tap/anylist
+```
+
+This adds the tap and installs the app. Because the app is **not notarized**
+(it's built without an Apple Developer ID), the cask removes the macOS quarantine
+flag so Gatekeeper doesn't block it. If you install the `.dmg` manually instead,
+macOS will warn the first time — right-click the app and choose **Open**, or run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/AnyList.app
+```
+
+### Manual download
+
+Grab the latest `AnyList-<version>-arm64.dmg` from the
+[Releases page](https://github.com/sth2258/anylist-desktop/releases),
+open it, and drag **AnyList** to Applications. (Apple Silicon only for now.)
+
+## Running from source
 
 ```bash
 npm install
@@ -32,13 +55,16 @@ Then sign in with your AnyList email and password. Your password is encrypted at
 rest using the macOS Keychain (Electron `safeStorage`) and is required so the
 underlying library can refresh its access tokens.
 
-### Building a distributable `.app` / `.dmg`
+## Building
 
 ```bash
-npm run dist
+npm run make-icon   # regenerate build/icon.icns from build/icon.svg (optional)
+npm run dist        # build release/AnyList-<version>-arm64.dmg
 ```
 
-Output goes to `dist/` via `electron-builder`.
+Output goes to `release/` via `electron-builder`. The build is unsigned
+(`mac.identity: null`); provide an Apple Developer ID and remove that setting to
+produce a signed, notarizable build.
 
 ## Architecture
 

@@ -1,7 +1,13 @@
 node_modules/
 dist/
 out/
+release/
 .DS_Store
 *.log
 .anylist_credentials
 credentials.json
+
+# Icon build intermediates (keep icon.svg and icon.icns)
+build/icon-master.png
+build/icon.iconset/
+.preview/

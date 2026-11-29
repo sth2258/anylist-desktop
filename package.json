@@ -1,12 +1,18 @@
 {
-  "name": "anylist-mac",
+  "name": "anylist-desktop",
   "version": "0.1.0",
   "description": "A native-feeling macOS app for managing AnyList lists, recipes, and meal plans.",
   "main": "src/main/main.js",
-  "author": "",
+  "author": "sth2258",
   "license": "MIT",
+  "homepage": "https://github.com/sth2258/anylist-desktop",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sth2258/anylist-desktop.git"
+  },
   "scripts": {
     "start": "electron .",
+    "make-icon": "electron scripts/make-icon.js",
     "dist": "electron-builder --mac"
   },
   "dependencies": {
@@ -17,17 +23,31 @@
     "electron-builder": "^25.0.0"
   },
   "build": {
-    "appId": "com.anylistmac.app",
+    "appId": "com.sth2258.anylist",
     "productName": "AnyList",
+    "artifactName": "AnyList-${version}-${arch}.${ext}",
+    "directories": {
+      "buildResources": "build",
+      "output": "release"
+    },
     "mac": {
       "category": "public.app-category.productivity",
+      "icon": "build/icon.icns",
+      "identity": null,
       "target": [
-        "dmg"
+        {
+          "target": "dmg",
+          "arch": ["arm64"]
+        }
       ]
+    },
+    "dmg": {
+      "title": "AnyList ${version}"
     },
     "files": [
       "src/**/*",
-      "node_modules/**/*"
+      "package.json",
+      "!**/*.map"
     ]
   }
 }
