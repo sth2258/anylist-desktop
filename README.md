@@ -29,6 +29,15 @@ reverse-engineered [`anylist`](https://github.com/codetheweb/anylist) API librar
 brew install --cask sth2258/tap/anylist
 ```
 
+On Homebrew 7+, third-party taps must be trusted first. If you see
+"Refusing to load cask ... from untrusted tap", run:
+
+```bash
+brew tap sth2258/tap
+brew trust sth2258/tap
+brew install --cask anylist
+```
+
 This adds the tap and installs the app. Because the app is **not notarized**
 (it's built without an Apple Developer ID), the cask removes the macOS quarantine
 flag so Gatekeeper doesn't block it. If you install the `.dmg` manually instead,
