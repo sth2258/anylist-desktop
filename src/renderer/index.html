@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AnyList</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Login -->
+  <section id="login" class="login hidden">
+    <div class="login-card">
+      <div class="login-logo">🛒</div>
+      <h1>AnyList</h1>
+      <p class="login-sub">Sign in with your AnyList account</p>
+      <form id="login-form">
+        <input id="login-email" type="email" placeholder="Email" autocomplete="username" required />
+        <input id="login-password" type="password" placeholder="Password" autocomplete="current-password" required />
+        <label class="remember">
+          <input id="login-remember" type="checkbox" checked />
+          <span>Keep me signed in</span>
+        </label>
+        <button id="login-submit" type="submit">Sign In</button>
+        <p id="login-error" class="login-error"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- Loading -->
+  <section id="splash" class="splash">
+    <div class="spinner"></div>
+  </section>
+
+  <!-- App -->
+  <section id="app" class="app hidden">
+    <nav class="sidebar">
+      <div class="titlebar-drag"></div>
+      <div class="nav-items">
+        <button class="nav-item active" data-view="lists"><span class="nav-ico">📝</span> Lists</button>
+        <button class="nav-item" data-view="recipes"><span class="nav-ico">📖</span> Recipes</button>
+        <button class="nav-item" data-view="mealplan"><span class="nav-ico">📅</span> Meal Plan</button>
+      </div>
+      <div class="sidebar-footer">
+        <span id="sync-dot" class="sync-dot" title="Live sync"></span>
+        <button id="logout-btn" class="logout">Log Out</button>
+      </div>
+    </nav>
+    <main id="content" class="content"></main>
+  </section>
+
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

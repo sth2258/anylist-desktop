@@ -1,0 +1,33 @@
+{
+  "name": "anylist-mac",
+  "version": "0.1.0",
+  "description": "A native-feeling macOS app for managing AnyList lists, recipes, and meal plans.",
+  "main": "src/main/main.js",
+  "author": "",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --mac"
+  },
+  "dependencies": {
+    "anylist": "^0.8.6"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.anylistmac.app",
+    "productName": "AnyList",
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        "dmg"
+      ]
+    },
+    "files": [
+      "src/**/*",
+      "node_modules/**/*"
+    ]
+  }
+}
