@@ -1,109 +1,187 @@
-# AnyList for Mac
+<p align="center">
+  <img src="docs/icon.png" width="120" alt="AnyList for Mac icon" />
+</p>
 
-An unofficial native-feeling macOS desktop app for managing your [AnyList](https://www.anylist.com/)
-shopping lists, recipes, and meal plan. Built with Electron on top of the
-reverse-engineered [`anylist`](https://github.com/codetheweb/anylist) API library.
+<h1 align="center">AnyList for Mac</h1>
 
-> This project is not affiliated with or endorsed by AnyList. It uses an unofficial,
-> reverse-engineered API and may break if AnyList changes their backend.
+<p align="center">
+  A clean, fast, native-feeling Mac app for your <a href="https://www.anylist.com/">AnyList</a>
+  shopping lists, recipes, and meal plan — right in your menu bar's reach, no browser tab required.
+</p>
 
-## Features
+<p align="center">
+  <img src="https://img.shields.io/github/v/release/sth2258/anylist-desktop?label=download&sort=semver" alt="Latest release" />
+  <img src="https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon)-111" alt="Platform" />
+  <img src="https://img.shields.io/badge/license-MIT-blue" alt="License" />
+</p>
 
-- **Lists & items** — view all your lists, add items, check/uncheck, edit quantity &
-  details, remove items, and "uncheck all". Adding an item reuses an existing
-  checked-off item when possible, matching the official clients.
-- **Recipes** — browse your recipe box, read full recipes (ingredients, steps,
-  nutrition, source), and create / edit / delete recipes.
-- **Meal plan** — a month calendar of your meal-planning events; add, edit, and
-  remove meals, optionally linked to a recipe and a label.
-- **Live sync** — changes made on your phone or the web app appear automatically
-  (via AnyList's websocket), shown by the green sync indicator.
-- **Native touches** — hidden-inset title bar, system fonts, automatic light/dark
-  mode, and credentials stored in the macOS Keychain via Electron `safeStorage`.
+<p align="center">
+  <img src="docs/screenshot-lists.png" width="840" alt="AnyList for Mac — shopping list grouped by aisle" />
+</p>
+
+---
 
 ## Install
 
-### Homebrew (recommended)
+Have [Homebrew](https://brew.sh)? One line:
 
 ```bash
 brew install --cask sth2258/tap/anylist
 ```
 
-On Homebrew 7+, third-party taps must be trusted first. If you see
-"Refusing to load cask ... from untrusted tap", run:
+> On **Homebrew 7+** you may be asked to trust the tap first. If you see
+> *"Refusing to load cask … from untrusted tap"*, run:
+> ```bash
+> brew tap sth2258/tap
+> brew trust sth2258/tap
+> brew install --cask anylist
+> ```
 
-```bash
-brew tap sth2258/tap
-brew trust sth2258/tap
-brew install --cask anylist
-```
+**Prefer to click?** Download the latest `.dmg` from the
+[**Releases page**](https://github.com/sth2258/anylist-desktop/releases/latest),
+open it, and drag **AnyList** into your Applications folder.
 
-This adds the tap and installs the app. Because the app is **not notarized**
-(it's built without an Apple Developer ID), the cask removes the macOS quarantine
-flag so Gatekeeper doesn't block it. If you install the `.dmg` manually instead,
-macOS will warn the first time — right-click the app and choose **Open**, or run:
+> **Apple Silicon (M1/M2/M3/M4) Macs only** for now.
+
+Then open **AnyList**, sign in with your AnyList email and password, and you're set.
+
+---
+
+## What you can do
+
+### 🛒 Shop by aisle
+Your lists, grouped into the same categories you see in AnyList — Produce, Dairy,
+Bakery and the rest — in your store's aisle order. Tap to check things off, tweak
+quantities, and tidy up with **Uncheck All**.
+
+### 📖 Your recipe box
+<p>
+  <img src="docs/screenshot-recipes.png" width="760" alt="Recipe collection" />
+</p>
+
+Browse every recipe with cook times and ratings at a glance, read the full recipe
+(ingredients, steps, notes, source link), and add or edit your own.
+
+### 📅 Plan the week
+<p>
+  <img src="docs/screenshot-mealplan.png" width="760" alt="Meal planning calendar" />
+</p>
+
+A proper month calendar of your meal plan. Add a meal to any day, link it to a
+recipe, and color-code it with your AnyList labels.
+
+### 🔄 Always in sync
+Add milk on your phone and it shows up here instantly — changes sync live both
+ways, so the app is always current.
+
+---
+
+## Is my account safe?
+
+- **Your password stays on your Mac.** It's stored in the **macOS Keychain**
+  (via Apple's encrypted storage) and is only ever sent to AnyList's own servers
+  to sign in — never to anyone else.
+- **It's open source.** Every line of what runs is in this repository, so you can
+  see exactly what it does.
+- **It's unofficial.** This app isn't made by or affiliated with AnyList; it talks
+  to the same service your phone app does. (More on that at the bottom.)
+
+---
+
+## Good to know
+
+**"Apple can't verify / the app is from an unidentified developer."**
+The app isn't notarized by Apple (that needs a paid developer account). The
+Homebrew install handles this for you automatically. If you installed the `.dmg`
+by hand, just **right-click the app → Open** the first time, or run:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/AnyList.app
 ```
 
-### Manual download
+**Updating**
 
-Grab the latest `AnyList-<version>-arm64.dmg` from the
-[Releases page](https://github.com/sth2258/anylist-desktop/releases),
-open it, and drag **AnyList** to Applications. (Apple Silicon only for now.)
+```bash
+brew upgrade --cask sth2258/tap/anylist
+```
 
-## Running from source
+Or download the newest `.dmg` from [Releases](https://github.com/sth2258/anylist-desktop/releases/latest).
+
+**One small limit:** you can manage everything *inside* your lists, recipes and
+meal plan here, but creating or deleting a whole *list* still needs the official
+AnyList app (a limit of the underlying API).
+
+---
+
+## FAQ
+
+**Does this cost anything?** No — it's free and open source. You'll still need an
+AnyList account (the free tier works).
+
+**Will it mess up my data?** It uses the same API as the official apps and edits
+go straight to your AnyList account, so your phone, web, and this app all stay in
+agreement.
+
+**Intel Mac?** Not yet — the current build is Apple Silicon only.
+
+---
+
+<details>
+<summary><b>For developers</b></summary>
+
+Built with [Electron](https://www.electronjs.org/) on top of the reverse-engineered
+[`anylist`](https://github.com/codetheweb/anylist) API library.
+
+### Run from source
 
 ```bash
 npm install
 npm start
 ```
 
-Then sign in with your AnyList email and password. Your password is encrypted at
-rest using the macOS Keychain (Electron `safeStorage`) and is required so the
-underlying library can refresh its access tokens.
-
-## Building
+### Build
 
 ```bash
 npm run make-icon   # regenerate build/icon.icns from build/icon.svg (optional)
 npm run dist        # build release/AnyList-<version>-arm64.dmg
 ```
 
-Output goes to `release/` via `electron-builder`. The build is unsigned
-(`mac.identity: null`); provide an Apple Developer ID and remove that setting to
-produce a signed, notarizable build.
+The build is unsigned (`mac.identity: null`); supply an Apple Developer ID and
+remove that setting to produce a signed, notarizable build.
 
-## Architecture
+### Project layout
 
 ```
 src/
   main/
     main.js            Electron entry: window, menu, IPC handlers, live-sync push
-    anylist-service.js Wraps the `anylist` library; owns the session; serializes data
+    anylist-service.js Wraps the anylist library; owns the session; serializes data
     credentials.js     Keychain-backed credential storage (safeStorage)
-  preload/
-    preload.js         contextBridge: exposes a safe `window.anylist` API
-  renderer/
-    index.html         App shell (login / splash / app)
-    styles.css         macOS-style theming, light & dark
-    app.js             All UI: lists, recipes, meal plan, modals, sync
+  preload/preload.js   contextBridge: exposes a safe window.anylist API
+  renderer/            UI: index.html, styles.css, app.js (lists, recipes, meal plan)
 ```
 
-The renderer never touches Node or the network directly. It calls
-`window.anylist.*`, which forwards over IPC to the main process, where the
-`anylist` library runs. All list/item/recipe/event objects are converted to plain
-serializable DTOs before crossing the IPC boundary.
+The renderer never touches Node or the network directly — it calls `window.anylist.*`,
+which forwards over IPC to the main process where the `anylist` library runs. All
+data is converted to plain serializable objects before crossing the IPC boundary.
 
-## Notes & limitations
+### Releasing a new version
 
-- The `anylist` library can't create or delete whole lists, so the app manages
-  items within existing lists only.
-- If `npm install` is run in an environment that blocks package `postinstall`
-  scripts, Electron's binary may not finish downloading. Re-run
-  `node node_modules/electron/install.js` (or reinstall Electron) to fix it.
+1. Bump `version` in `package.json`, `npm run dist`.
+2. `gh release create vX.Y.Z release/AnyList-X.Y.Z-arm64.dmg`.
+3. Update `version` + `sha256` in the cask at
+   [`sth2258/homebrew-tap`](https://github.com/sth2258/homebrew-tap).
+
+</details>
+
+---
+
+## Disclaimer
+
+This project is **not affiliated with, authorized, or endorsed by AnyList**. It
+relies on an unofficial, reverse-engineered API and could stop working if AnyList
+changes their backend. Use it at your own discretion.
 
 ## License
 
-MIT
+[MIT](LICENSE) © sth2258
