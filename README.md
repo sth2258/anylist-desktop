@@ -59,6 +59,8 @@ tweak quantities.
   to add the next.
 - **Favorites & recents** — star anything you buy often, then add it back in one
   click from the **Favorites** or **Recent** tab.
+- **Move between aisles** — right-click any item → **Move to Category**, or pick
+  a new category in its edit sheet.
 - **List menu (⋯)** — Uncheck All Items, Hide Crossed-Off Items, Delete
   Crossed-Off Items, Delete All Items, and **List Settings** (hide categories,
   hide crossed-off items, manual or A–Z sorting, category set). Settings sync to
@@ -103,7 +105,8 @@ ways, so the app is always current.
 **"Apple can't verify / the app is from an unidentified developer."**
 The app isn't notarized by Apple (that needs a paid developer account). The
 Homebrew install handles this for you automatically. If you installed the `.dmg`
-by hand, just **right-click the app → Open** the first time, or run:
+by hand, try to open AnyList once, then go to **System Settings → Privacy &
+Security**, scroll down and click **Open Anyway**. Or run this once:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/AnyList.app
@@ -156,8 +159,9 @@ npm run make-icon   # regenerate build/icon.icns from build/icon.svg (optional)
 npm run dist        # build release/AnyList-<version>-arm64.dmg
 ```
 
-The build is unsigned (`mac.identity: null`); supply an Apple Developer ID and
-remove that setting to produce a signed, notarizable build.
+The build is ad-hoc signed by `scripts/adhoc-sign.js` (an `afterPack` hook), so
+it has a valid signature but isn't notarized. To ship a notarizable build, supply
+an Apple Developer ID, set `mac.identity`, and drop the hook.
 
 ### Project layout
 

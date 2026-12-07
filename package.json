@@ -1,6 +1,6 @@
 {
   "name": "anylist-desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A native-feeling macOS app for managing AnyList lists, recipes, and meal plans.",
   "main": "src/main/main.js",
   "author": "sth2258",
@@ -50,7 +50,9 @@
     "files": [
       "src/**/*",
       "package.json",
-      "!**/*.map"
-    ]
+      "!**/*.map",
+      "!scripts/**"
+    ],
+    "afterPack": "scripts/adhoc-sign.js"
   }
 }
