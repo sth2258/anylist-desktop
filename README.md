@@ -90,9 +90,10 @@ ways, so the app is always current.
 
 ## Is my account safe?
 
-- **Your password stays on your Mac.** It's stored in the **macOS Keychain**
-  (via Apple's encrypted storage) and is only ever sent to AnyList's own servers
-  to sign in — never to anyone else.
+- **Your password is never saved.** It's sent only to AnyList's own servers when
+  you sign in. "Keep me signed in" saves just AnyList's sign-in tokens, in a file
+  only your Mac user account can read. Sign out (AnyList menu → Log Out) to
+  delete them.
 - **It's open source.** Every line of what runs is in this repository, so you can
   see exactly what it does.
 - **It's unofficial.** This app isn't made by or affiliated with AnyList; it talks
@@ -170,7 +171,7 @@ src/
   main/
     main.js            Electron entry: window, menu, IPC handlers, live-sync push
     anylist-service.js Wraps the anylist library; owns the session; serializes data
-    credentials.js     Keychain-backed credential storage (safeStorage)
+    credentials.js     "Keep me signed in" token storage (no password)
   preload/preload.js   contextBridge: exposes a safe window.anylist API
   renderer/            UI: index.html, styles.css, app.js (lists, recipes, meal plan)
 ```

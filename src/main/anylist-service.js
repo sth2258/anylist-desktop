@@ -1,11 +1,25 @@
 'use strict';
 
 const crypto = require('crypto');
-const path = require('path');
-const { app } = require('electron');
 const FormData = require('form-data');
 const AnyList = require('anylist');
 const uuid = require('anylist/lib/uuid');
+
+/** A resumed session whose tokens AnyList no longer accepts. */
+class SessionExpiredError extends Error {
+  constructor() {
+    super('Your AnyList session has expired. Please sign in again.');
+    this.name = 'SessionExpiredError';
+  }
+}
+
+/** got may wrap errors thrown inside its hooks; find a SessionExpiredError. */
+function unwrapSessionError(err) {
+  for (let e = err, depth = 0; e && depth < 5; e = e.originalError || e.cause, depth++) {
+    if (e instanceof SessionExpiredError) return e;
+  }
+  return err;
+}
 
 const SORT_MANUAL = 'ALListItemSortOrderManual';
 const SORT_ALPHABETICAL = 'ALListItemSortOrderAlphabetical';
@@ -82,25 +96,59 @@ class AnyListService {
     return this.any !== null;
   }
 
-  tokenFile() {
-    return path.join(app.getPath('userData'), '.anylist_credentials');
-  }
-
-  async login({ email, password }) {
+  /**
+   * Sign in with a password, or resume a saved session (tokens, no password).
+   * `onSession` receives {email, clientId, accessToken, refreshToken} whenever
+   * the library obtains new tokens, so the caller can persist them.
+   */
+  async login({ email, password = null, session = null, onSession = null }) {
     // Tear down any previous session first.
     await this.logout();
 
-    const any = new AnyList({
-      email,
-      password,
-      credentialsFile: this.tokenFile(),
-    });
+    // credentialsFile: null keeps the library from writing its own
+    // password-encrypted token cache; we persist tokens via onSession instead.
+    const any = new AnyList({ email, password, credentialsFile: null });
+    if (session) {
+      any.clientId = session.clientId;
+      any.accessToken = session.accessToken;
+      any.refreshToken = session.refreshToken;
+    }
 
-    await any.login();
+    let closed = false;
+    any._storeCredentials = async () => {
+      if (closed || typeof onSession !== 'function') return;
+      if (!any.clientId || !any.accessToken || !any.refreshToken) return;
+      try {
+        onSession({
+          email,
+          clientId: any.clientId,
+          accessToken: any.accessToken,
+          refreshToken: any.refreshToken,
+        });
+      } catch (err) {
+        console.error('Failed to save session:', err.message);
+      }
+    };
+    if (!password) {
+      // Resumed session: if the refresh token is rejected, we can't fall back
+      // to the password, so ask the user to sign in again.
+      any._fetchTokens = async () => {
+        throw new SessionExpiredError();
+      };
+    }
+    this._closeSession = () => { closed = true; };
+
+    try {
+      await any.login();
+      // Prime caches so getListById / recipes / events work for mutations.
+      // (Also validates resumed tokens, refreshing them if needed.)
+      await any.getLists();
+    } catch (err) {
+      closed = true;
+      try { any.teardown(); } catch (_) { /* ignore */ }
+      throw unwrapSessionError(err);
+    }
     this.any = any;
-
-    // Prime caches so getListById / recipes / events work for mutations.
-    await any.getLists();
 
     any.on('lists-update', () => {
       if (typeof this.onListsUpdate === 'function') {
@@ -112,6 +160,10 @@ class AnyListService {
   }
 
   async logout() {
+    if (this._closeSession) {
+      this._closeSession();
+      this._closeSession = null;
+    }
     if (this.any) {
       try {
         this.any.teardown();
@@ -800,4 +852,4 @@ function serializeLabel(l) {
   };
 }
 
-module.exports = { AnyListService };
+module.exports = { AnyListService, SessionExpiredError, unwrapSessionError };

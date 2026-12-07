@@ -2,7 +2,7 @@
 
 const path = require('path');
 const { app, BrowserWindow, ipcMain, Menu, shell } = require('electron');
-const { AnyListService } = require('./anylist-service');
+const { AnyListService, SessionExpiredError, unwrapSessionError } = require('./anylist-service');
 const creds = require('./credentials');
 
 const service = new AnyListService();
@@ -59,7 +59,7 @@ function buildMenu() {
               label: 'Log Out',
               click: async () => {
                 await service.logout();
-                creds.clearCredentials();
+                creds.clearSession();
                 if (mainWindow) mainWindow.webContents.send('auth:logged-out');
               },
             },
@@ -116,8 +116,15 @@ function wrap(handler) {
     try {
       const data = await handler(...args);
       return { ok: true, data };
-    } catch (err) {
+    } catch (rawErr) {
+      const err = unwrapSessionError(rawErr);
       console.error('IPC error:', err);
+      if (err instanceof SessionExpiredError && service.isLoggedIn) {
+        // Saved tokens were revoked mid-session: drop them and go to sign-in.
+        await service.logout();
+        creds.clearSession();
+        if (mainWindow) mainWindow.webContents.send('auth:logged-out');
+      }
       return { ok: false, error: err.message || String(err) };
     }
   };
@@ -126,27 +133,34 @@ function wrap(handler) {
 function registerIpc() {
   ipcMain.handle('auth:status', wrap(async () => ({
     loggedIn: service.isLoggedIn,
-    hasStored: creds.hasStoredCredentials(),
+    hasStored: creds.hasSession(),
   })));
 
+  // "Keep me signed in" saves session tokens, never the password.
   ipcMain.handle('auth:login', wrap(async ({ email, password, remember }) => {
-    await service.login({ email, password });
-    if (remember) {
-      creds.saveCredentials({ email, password });
-    }
+    creds.clearSession();
+    await service.login({ email, password, onSession: remember ? creds.saveSession : null });
     return true;
   }));
 
   ipcMain.handle('auth:autoLogin', wrap(async () => {
-    const stored = creds.loadCredentials();
-    if (!stored) return false;
-    await service.login(stored);
+    const session = creds.loadSession();
+    if (!session) return false;
+    try {
+      await service.login({ email: session.email, session, onSession: creds.saveSession });
+    } catch (err) {
+      if (err instanceof SessionExpiredError) {
+        creds.clearSession();
+        return false;
+      }
+      throw err; // e.g. offline: keep the session for next time
+    }
     return true;
   }));
 
   ipcMain.handle('auth:logout', wrap(async () => {
     await service.logout();
-    creds.clearCredentials();
+    creds.clearSession();
     return true;
   }));
 
@@ -171,6 +185,8 @@ function registerIpc() {
 }
 
 app.whenReady().then(() => {
+  // Earlier versions kept the password (encrypted) on disk; it's no longer used.
+  creds.removeLegacyFiles();
   registerIpc();
   buildMenu();
   createWindow();
