@@ -257,6 +257,17 @@ function groupItemsByCategory(list, items) {
 
 const lower = (s) => (s || '').toLowerCase();
 
+// Same rule as the main process: capitalize the first letter of each word and
+// leave the rest as typed. Used so suggestions show the name you'll end up with.
+function normalizeItemName(name) {
+  return String(name || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .split(' ')
+    .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : w))
+    .join(' ');
+}
+
 function isFavorite(list, name) {
   const n = lower(name);
   return (list.favorites || []).some((f) => lower(f.name) === n);
@@ -541,7 +552,7 @@ function buildSuggestions(list, query) {
       else if (n.includes(q)) score = 2;
       else continue;
       seen.add(n);
-      out.push({ name, source: pool.source, score, priority: pool.priority });
+      out.push({ name: normalizeItemName(name), source: pool.source, score, priority: pool.priority });
     }
   }
   out.sort((a, b) => a.score - b.score || a.priority - b.priority || a.name.localeCompare(b.name));

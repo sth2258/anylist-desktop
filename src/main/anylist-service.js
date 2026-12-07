@@ -154,6 +154,14 @@ class AnyListService {
     );
     if (existing) {
       let changed = false;
+      // The existing item may have been added un-normalized (e.g. "pizza dough"
+      // from another device). Capitalize its own name rather than copying what
+      // was typed, so we never lose casing like "UHT" -> "Uht".
+      const normalizedExisting = normalizeItemName(existing.name);
+      if (normalizedExisting && normalizedExisting !== existing.name) {
+        existing.name = normalizedExisting;
+        changed = true;
+      }
       if (existing.checked) {
         existing.checked = false;
         changed = true;
