@@ -20,6 +20,13 @@ contextBridge.exposeInMainWorld('anylist', {
   lists: {
     getAll: () => invoke('lists:getAll'),
     uncheckAll: (listId) => invoke('lists:uncheckAll', { listId }),
+    deleteChecked: (listId) => invoke('lists:deleteItems', { listId, which: 'checked' }),
+    deleteAll: (listId) => invoke('lists:deleteItems', { listId, which: 'all' }),
+    updateSetting: (listId, key, value) => invoke('lists:updateSetting', { listId, key, value }),
+  },
+  favorites: {
+    add: (listId, name) => invoke('favorites:add', { listId, name }),
+    remove: (listId, name) => invoke('favorites:remove', { listId, name }),
   },
   items: {
     add: (listId, name, quantity, details) => invoke('items:add', { listId, name, quantity, details }),

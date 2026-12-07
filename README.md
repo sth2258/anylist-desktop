@@ -51,8 +51,18 @@ Then open **AnyList**, sign in with your AnyList email and password, and you're 
 
 ### 🛒 Shop by aisle
 Your lists, grouped into the same categories you see in AnyList — Produce, Dairy,
-Bakery and the rest — in your store's aisle order. Tap to check things off, tweak
-quantities, and tidy up with **Uncheck All**.
+Bakery and the rest — in your store's aisle order. Tap to check things off and
+tweak quantities.
+
+- **Smart add box** — start typing and it suggests things you've crossed off,
+  your favorites, and recent items. Arrow keys + Return to pick one; keep typing
+  to add the next.
+- **Favorites & recents** — star anything you buy often, then add it back in one
+  click from the **Favorites** or **Recent** tab.
+- **List menu (⋯)** — Uncheck All Items, Hide Crossed-Off Items, Delete
+  Crossed-Off Items, Delete All Items, and **List Settings** (hide categories,
+  hide crossed-off items, manual or A–Z sorting, category set). Settings sync to
+  your phone too. Right-click a list in the sidebar for the same menu.
 
 ### 📖 Your recipe box
 <p>

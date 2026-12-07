@@ -6,6 +6,7 @@ const state = {
   view: 'lists',
   lists: [],
   selectedListId: null,
+  listTab: 'items', // 'items' | 'favorites' | 'recent'
   recipes: [],
   selectedRecipeId: null,
   events: [],
@@ -204,12 +205,27 @@ function renderError(err) {
 
 // ---- Lists view ------------------------------------------------------------
 
+const SORTERS = {
+  alphabetical: (a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }),
+  manual: (a, b) => {
+    const ai = a.sortIndex == null ? Number.MAX_SAFE_INTEGER : a.sortIndex;
+    const bi = b.sortIndex == null ? Number.MAX_SAFE_INTEGER : b.sortIndex;
+    return ai - bi;
+  },
+};
+
+function sortItems(list, items) {
+  const sorter = SORTERS[(list.settings && list.settings.sortOrder) || 'manual'] || SORTERS.manual;
+  // Array.prototype.sort is stable, so ties keep AnyList's original order.
+  return items.slice().sort(sorter);
+}
+
 // Group unchecked items by their AnyList category, ordered by the list's aisle
 // ordering. Uncategorized items fall to the bottom. If the list has categories
 // hidden (or has none), returns a single unnamed group.
 function groupItemsByCategory(list, items) {
   if (list.hideCategories) {
-    return [{ id: null, name: null, items }];
+    return [{ id: null, name: null, items: sortItems(list, items) }];
   }
   const groups = new Map();
   for (const it of items) {
@@ -222,7 +238,7 @@ function groupItemsByCategory(list, items) {
 
   // If nothing has a category, don't show a single "Uncategorized" header.
   if (groups.size === 1 && groups.has('__uncat__')) {
-    return [{ id: null, name: null, items }];
+    return [{ id: null, name: null, items: sortItems(list, items) }];
   }
 
   const order = list.categoryOrder || [];
@@ -231,10 +247,49 @@ function groupItemsByCategory(list, items) {
     const i = order.indexOf(g.id);
     return i === -1 ? Number.MAX_SAFE_INTEGER - 1 : i;
   };
-  return Array.from(groups.values()).sort((a, b) => {
-    const r = rank(a) - rank(b);
-    return r !== 0 ? r : (a.name || 'Uncategorized').localeCompare(b.name || 'Uncategorized');
-  }).map((g) => ({ ...g, name: g.name || 'Uncategorized' }));
+  return Array.from(groups.values())
+    .sort((a, b) => {
+      const r = rank(a) - rank(b);
+      return r !== 0 ? r : (a.name || 'Uncategorized').localeCompare(b.name || 'Uncategorized');
+    })
+    .map((g) => ({ ...g, name: g.name || 'Uncategorized', items: sortItems(list, g.items) }));
+}
+
+const lower = (s) => (s || '').toLowerCase();
+
+function isFavorite(list, name) {
+  const n = lower(name);
+  return (list.favorites || []).some((f) => lower(f.name) === n);
+}
+
+function activeItemNamed(list, name) {
+  const n = lower(name);
+  return list.items.find((i) => !i.checked && lower(i.name) === n);
+}
+
+function currentList() {
+  return state.lists.find((l) => l.identifier === state.selectedListId) || state.lists[0];
+}
+
+// Run a list mutation, swap in the returned list, and redraw.
+async function mutateList(promise, { successMessage } = {}) {
+  try {
+    const updated = await promise;
+    if (updated) replaceList(updated);
+    renderLists();
+    if (successMessage) toast(successMessage);
+    return updated;
+  } catch (err) {
+    toast(err.message, true);
+    return null;
+  }
+}
+
+function starButton(list, name) {
+  if (!list.canFavorite) return '';
+  const on = isFavorite(list, name);
+  return `<button class="star ${on ? 'on' : ''}" data-act="star" data-name="${esc(name)}"
+            title="${on ? 'Remove from favorites' : 'Add to favorites'}">${on ? '★' : '☆'}</button>`;
 }
 
 function renderLists() {
@@ -243,8 +298,9 @@ function renderLists() {
     content.innerHTML = '<div class="empty"><div class="big">📝</div><div>No lists found.</div></div>';
     return;
   }
-  const list = state.lists.find((l) => l.identifier === state.selectedListId) || state.lists[0];
+  const list = currentList();
   state.selectedListId = list.identifier;
+  const tab = state.listTab || 'items';
 
   const sub = state.lists
     .map(
@@ -257,33 +313,24 @@ function renderLists() {
     .join('');
 
   const active = list.items.filter((i) => !i.checked);
-  const done = list.items.filter((i) => i.checked);
-  const groups = groupItemsByCategory(list, active);
-
-  const renderItem = (it) => `
-    <div class="item-row ${it.checked ? 'done' : ''}" data-item="${esc(it.identifier)}">
-      <button class="checkbox ${it.checked ? 'checked' : ''}" data-act="toggle">${it.checked ? '✓' : ''}</button>
-      <div class="item-main" data-act="edit">
-        <div class="item-name">${esc(it.name)}</div>
-        ${it.details ? `<div class="item-detail">${esc(it.details)}</div>` : ''}
-      </div>
-      ${it.quantity ? `<span class="item-qty">${esc(it.quantity)}</span>` : ''}
-      <button class="item-remove" data-act="remove" title="Remove">×</button>
-    </div>`;
-
-  const groupsHtml = groups
-    .map((g) => {
-      const header = g.name
-        ? `<div class="cat-header"><span>${esc(g.name)}</span><span class="cat-count">${g.items.length}</span></div>`
-        : '';
-      return `<div class="cat-group">${header}${g.items.map(renderItem).join('')}</div>`;
-    })
-    .join('');
+  const done = sortItems(list, list.items.filter((i) => i.checked));
 
   const subtitle =
     active.length === 0 && done.length === 0
       ? ''
-      : `${active.length} item${active.length === 1 ? '' : 's'}${done.length ? ` · ${done.length} checked` : ''}`;
+      : `${active.length} item${active.length === 1 ? '' : 's'}${done.length ? ` · ${done.length} crossed off` : ''}`;
+
+  const tabs = `
+    <div class="seg" role="tablist">
+      <button class="seg-btn ${tab === 'items' ? 'on' : ''}" data-tab="items">List</button>
+      <button class="seg-btn ${tab === 'favorites' ? 'on' : ''}" data-tab="favorites">Favorites${list.favorites.length ? ` <span class="seg-count">${list.favorites.length}</span>` : ''}</button>
+      <button class="seg-btn ${tab === 'recent' ? 'on' : ''}" data-tab="recent">Recent${list.recent.length ? ` <span class="seg-count">${list.recent.length}</span>` : ''}</button>
+    </div>`;
+
+  let body;
+  if (tab === 'favorites') body = renderStarterTab(list, list.favorites, 'favorites');
+  else if (tab === 'recent') body = renderStarterTab(list, list.recent, 'recent');
+  else body = renderItemsTab(list, active, done);
 
   content.innerHTML = `
     <aside class="subpane">
@@ -297,45 +344,263 @@ function renderLists() {
           ${subtitle ? `<div class="header-sub">${subtitle}</div>` : ''}
         </div>
         <div class="header-actions">
-          ${done.length ? '<button class="btn btn-sm" id="uncheck-all">Uncheck All</button>' : ''}
+          <button class="btn btn-icon" id="list-menu-btn" title="List actions and settings" aria-label="List actions and settings">⋯</button>
         </div>
       </div>
       <div class="add-bar">
-        <input id="add-item-name" type="text" placeholder="Add an item…" />
+        <div class="ac-wrap">
+          <input id="add-item-name" type="text" placeholder="Add an item…" autocomplete="off" spellcheck="false" />
+          <div id="ac-menu" class="ac-menu hidden" role="listbox"></div>
+        </div>
         <input id="add-item-qty" class="qty" type="text" placeholder="Qty" />
         <button class="btn btn-primary" id="add-item-btn">Add</button>
       </div>
-      <div class="items">
-        ${groupsHtml}
-        ${done.length ? `
-          <div class="checked-section">
-            <div class="cat-header checked-head"><span>Checked</span><span class="cat-count">${done.length}</span></div>
-            ${done.map(renderItem).join('')}
-          </div>` : ''}
-        ${!list.items.length ? '<div class="empty" style="padding:60px;"><div class="big">🛒</div><div>This list is empty.</div><div class="empty-hint">Add your first item above.</div></div>' : ''}
-      </div>
+      <div class="tab-row">${tabs}</div>
+      <div class="items">${body}</div>
     </div>`;
 
-  // Wire list selection
+  wireListsView(list);
+}
+
+function renderItemRow(list, it) {
+  return `
+    <div class="item-row ${it.checked ? 'done' : ''}" data-item="${esc(it.identifier)}">
+      <button class="checkbox ${it.checked ? 'checked' : ''}" data-act="toggle" aria-label="${it.checked ? 'Uncross' : 'Cross off'}">${it.checked ? '✓' : ''}</button>
+      <div class="item-main" data-act="edit">
+        <div class="item-name">${esc(it.name)}</div>
+        ${it.details ? `<div class="item-detail">${esc(it.details)}</div>` : ''}
+      </div>
+      ${it.quantity ? `<span class="item-qty">${esc(it.quantity)}</span>` : ''}
+      ${starButton(list, it.name)}
+      <button class="item-remove" data-act="remove" title="Delete item">×</button>
+    </div>`;
+}
+
+function renderItemsTab(list, active, done) {
+  const groups = groupItemsByCategory(list, active);
+  const groupsHtml = groups
+    .map((g) => {
+      const header = g.name
+        ? `<div class="cat-header"><span>${esc(g.name)}</span><span class="cat-count">${g.items.length}</span></div>`
+        : '';
+      return `<div class="cat-group">${header}${g.items.map((it) => renderItemRow(list, it)).join('')}</div>`;
+    })
+    .join('');
+
+  let doneHtml = '';
+  if (done.length && list.hideCompleted) {
+    doneHtml = `
+      <div class="hidden-note">
+        ${done.length} crossed-off item${done.length === 1 ? '' : 's'} hidden
+        <button class="link-btn" id="show-crossed-off">Show</button>
+      </div>`;
+  } else if (done.length) {
+    doneHtml = `
+      <div class="checked-section">
+        <div class="cat-header checked-head"><span>Crossed Off</span><span class="cat-count">${done.length}</span></div>
+        ${done.map((it) => renderItemRow(list, it)).join('')}
+      </div>`;
+  }
+
+  const empty = !list.items.length
+    ? '<div class="empty" style="padding:60px;"><div class="big">🛒</div><div>This list is empty.</div><div class="empty-hint">Add your first item above.</div></div>'
+    : '';
+  return groupsHtml + doneHtml + empty;
+}
+
+function renderStarterTab(list, items, kind) {
+  if (kind === 'favorites' && !list.canFavorite) {
+    return '<div class="empty" style="padding:60px;"><div class="big">☆</div><div>Favorites aren\'t set up for this list.</div><div class="empty-hint">Add a favorite in the AnyList app once, then it will appear here.</div></div>';
+  }
+  if (!items.length) {
+    return kind === 'favorites'
+      ? '<div class="empty" style="padding:60px;"><div class="big">☆</div><div>No favorites yet.</div><div class="empty-hint">Tap the ☆ next to any item to save it here.</div></div>'
+      : '<div class="empty" style="padding:60px;"><div class="big">🕘</div><div>No recently added items.</div></div>';
+  }
+  const rows = items
+    .map((it) => {
+      const onList = activeItemNamed(list, it.name);
+      return `
+      <div class="item-row starter-row" data-name="${esc(it.name)}">
+        <button class="add-chip ${onList ? 'on-list' : ''}" data-act="add-starter" ${onList ? 'disabled' : ''}
+                title="${onList ? 'Already on the list' : 'Add to list'}">${onList ? '✓' : '+'}</button>
+        <div class="item-main">
+          <div class="item-name">${esc(it.name)}</div>
+          ${it.details ? `<div class="item-detail">${esc(it.details)}</div>` : ''}
+        </div>
+        ${it.quantity ? `<span class="item-qty">${esc(it.quantity)}</span>` : ''}
+        ${starButton(list, it.name)}
+      </div>`;
+    })
+    .join('');
+  const hint = kind === 'favorites'
+    ? 'Items you use all the time. Tap + to add one to the list.'
+    : 'Things you\'ve added to this list before. Tap + to add one again.';
+  return `<div class="tab-hint">${hint}</div><div class="cat-group">${rows}</div>`;
+}
+
+function wireListsView(list) {
+  const content = $('#content');
+
   content.querySelectorAll('.sublist-item').forEach((el) => {
     el.addEventListener('click', () => {
       state.selectedListId = el.dataset.list;
       renderLists();
     });
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      state.selectedListId = el.dataset.list;
+      renderLists();
+      openListMenu(currentList(), { x: e.clientX, y: e.clientY });
+    });
   });
 
-  // Add item
-  const addItem = async () => {
-    const nameEl = $('#add-item-name');
-    const qtyEl = $('#add-item-qty');
-    const name = nameEl.value.trim();
+  content.querySelectorAll('.seg-btn').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.listTab = b.dataset.tab;
+      renderLists();
+    });
+  });
+
+  $('#list-menu-btn').addEventListener('click', (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    openListMenu(list, { x: r.right, y: r.bottom + 4, alignRight: true });
+  });
+
+  const showBtn = $('#show-crossed-off');
+  if (showBtn) {
+    showBtn.addEventListener('click', () =>
+      mutateList(api.lists.updateSetting(list.identifier, 'hideCompleted', false))
+    );
+  }
+
+  wireAddBar(list);
+
+  // Item rows (List tab)
+  content.querySelectorAll('.item-row[data-item]').forEach((row) => {
+    const itemId = row.dataset.item;
+    const item = list.items.find((i) => i.identifier === itemId);
+    row.querySelector('[data-act="toggle"]').addEventListener('click', () =>
+      mutateList(api.items.update(list.identifier, itemId, { checked: !item.checked }))
+    );
+    row.querySelector('[data-act="remove"]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      mutateList(api.items.remove(list.identifier, itemId));
+    });
+    row.querySelector('[data-act="edit"]').addEventListener('click', () => openItemModal(list, item));
+  });
+
+  // Favorites / Recent rows
+  content.querySelectorAll('.starter-row').forEach((row) => {
+    const addBtn = row.querySelector('[data-act="add-starter"]');
+    if (addBtn && !addBtn.disabled) {
+      addBtn.addEventListener('click', () =>
+        mutateList(api.items.add(list.identifier, row.dataset.name, '', ''), {
+          successMessage: `Added ${row.dataset.name}`,
+        })
+      );
+    }
+  });
+
+  // Stars (any tab)
+  content.querySelectorAll('[data-act="star"]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const name = btn.dataset.name;
+      const call = isFavorite(list, name)
+        ? api.favorites.remove(list.identifier, name)
+        : api.favorites.add(list.identifier, name);
+      mutateList(call);
+    });
+  });
+}
+
+// ---- Add bar + autocomplete ------------------------------------------------
+
+// Suggestions come from the list's crossed-off items first (re-adding one just
+// un-crosses it), then favorites and recent items. Anything already active on
+// the list is skipped.
+function buildSuggestions(list, query) {
+  const q = lower(query.trim());
+  if (!q) return [];
+  const seen = new Set(list.items.filter((i) => !i.checked).map((i) => lower(i.name)));
+  const pools = [
+    { source: 'Crossed off', priority: 0, items: list.items.filter((i) => i.checked) },
+    { source: 'Favorite', priority: 1, items: list.favorites || [] },
+    { source: 'Recent', priority: 2, items: list.recent || [] },
+  ];
+  const out = [];
+  for (const pool of pools) {
+    for (const it of pool.items) {
+      const name = it.name || '';
+      const n = lower(name);
+      if (!n || seen.has(n)) continue;
+      let score;
+      if (n.startsWith(q)) score = 0;
+      else if (n.split(/\s+/).some((w) => w.startsWith(q))) score = 1;
+      else if (n.includes(q)) score = 2;
+      else continue;
+      seen.add(n);
+      out.push({ name, source: pool.source, score, priority: pool.priority });
+    }
+  }
+  out.sort((a, b) => a.score - b.score || a.priority - b.priority || a.name.localeCompare(b.name));
+  return out.slice(0, 8);
+}
+
+function highlightMatch(name, query) {
+  const i = lower(name).indexOf(lower(query.trim()));
+  if (i < 0 || !query.trim()) return esc(name);
+  const end = i + query.trim().length;
+  return `${esc(name.slice(0, i))}<mark>${esc(name.slice(i, end))}</mark>${esc(name.slice(end))}`;
+}
+
+function wireAddBar(list) {
+  const nameEl = $('#add-item-name');
+  const qtyEl = $('#add-item-qty');
+  const menu = $('#ac-menu');
+  let suggestions = [];
+  let highlighted = -1;
+
+  const closeMenu = () => {
+    menu.classList.add('hidden');
+    menu.innerHTML = '';
+    suggestions = [];
+    highlighted = -1;
+  };
+
+  const drawMenu = () => {
+    if (!suggestions.length) return closeMenu();
+    menu.innerHTML = suggestions
+      .map(
+        (s, i) => `
+        <div class="ac-option ${i === highlighted ? 'hl' : ''}" data-i="${i}" role="option">
+          <span class="ac-name">${highlightMatch(s.name, nameEl.value)}</span>
+          <span class="ac-source">${esc(s.source)}</span>
+        </div>`
+      )
+      .join('');
+    menu.classList.remove('hidden');
+    menu.querySelectorAll('.ac-option').forEach((opt) => {
+      // mousedown (not click) so the input doesn't blur before we act.
+      opt.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        submit(suggestions[Number(opt.dataset.i)].name);
+      });
+    });
+  };
+
+  const submit = async (forcedName) => {
+    const name = (forcedName || nameEl.value).trim();
     if (!name) return;
     const quantity = qtyEl.value.trim();
     nameEl.value = '';
     qtyEl.value = '';
+    closeMenu();
     try {
       const updated = await api.items.add(list.identifier, name, quantity, '');
       replaceList(updated);
+      if (state.listTab !== 'items') state.listTab = 'items';
       renderLists();
     } catch (err) {
       toast(err.message, true);
@@ -345,52 +610,177 @@ function renderLists() {
     const freshName = $('#add-item-name');
     if (freshName) freshName.focus();
   };
-  $('#add-item-btn').addEventListener('click', addItem);
-  $('#add-item-name').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') addItem();
-  });
-  $('#add-item-qty').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') addItem();
+
+  nameEl.addEventListener('input', () => {
+    suggestions = buildSuggestions(list, nameEl.value);
+    highlighted = -1;
+    drawMenu();
   });
 
-  const uncheckBtn = $('#uncheck-all');
-  if (uncheckBtn) {
-    uncheckBtn.addEventListener('click', async () => {
-      try {
-        const updated = await api.lists.uncheckAll(list.identifier);
-        replaceList(updated);
-        renderLists();
-      } catch (err) {
-        toast(err.message, true);
-      }
-    });
-  }
-
-  // Item actions
-  content.querySelectorAll('.item-row').forEach((row) => {
-    const itemId = row.dataset.item;
-    const item = list.items.find((i) => i.identifier === itemId);
-    row.querySelector('[data-act="toggle"]').addEventListener('click', async () => {
-      try {
-        const updated = await api.items.update(list.identifier, itemId, { checked: !item.checked });
-        replaceList(updated);
-        renderLists();
-      } catch (err) {
-        toast(err.message, true);
-      }
-    });
-    row.querySelector('[data-act="remove"]').addEventListener('click', async (e) => {
+  nameEl.addEventListener('keydown', (e) => {
+    const open = suggestions.length > 0;
+    if (e.key === 'ArrowDown' && open) {
+      e.preventDefault();
+      highlighted = (highlighted + 1) % suggestions.length;
+      drawMenu();
+    } else if (e.key === 'ArrowUp' && open) {
+      e.preventDefault();
+      highlighted = highlighted <= 0 ? suggestions.length - 1 : highlighted - 1;
+      drawMenu();
+    } else if (e.key === 'Tab' && open && !e.shiftKey) {
+      // Complete the text without adding, like a native autocomplete.
+      e.preventDefault();
+      nameEl.value = suggestions[Math.max(highlighted, 0)].name;
+      closeMenu();
+    } else if (e.key === 'Escape' && open) {
+      e.preventDefault();
       e.stopPropagation();
-      try {
-        const updated = await api.items.remove(list.identifier, itemId);
-        replaceList(updated);
-        renderLists();
-      } catch (err) {
-        toast(err.message, true);
-      }
+      closeMenu();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      submit(open && highlighted >= 0 ? suggestions[highlighted].name : null);
+    }
+  });
+
+  nameEl.addEventListener('blur', () => setTimeout(closeMenu, 120));
+  qtyEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') submit();
+  });
+  $('#add-item-btn').addEventListener('click', () => submit());
+}
+
+// ---- List menu, confirmations, settings ------------------------------------
+
+function openListMenu(list, pos) {
+  const checked = list.items.filter((i) => i.checked).length;
+  const total = list.items.length;
+  openMenu(pos, [
+    {
+      label: 'Uncheck All Items',
+      disabled: checked === 0,
+      onClick: () => mutateList(api.lists.uncheckAll(list.identifier)),
+    },
+    {
+      label: list.hideCompleted ? 'Show Crossed-Off Items' : 'Hide Crossed-Off Items',
+      onClick: () => mutateList(api.lists.updateSetting(list.identifier, 'hideCompleted', !list.hideCompleted)),
+    },
+    { separator: true },
+    {
+      label: `Delete Crossed-Off Items${checked ? ` (${checked})` : ''}`,
+      destructive: true,
+      disabled: checked === 0,
+      onClick: async () => {
+        const ok = await confirmDialog({
+          title: 'Delete crossed-off items?',
+          message: `This permanently removes ${checked} crossed-off item${checked === 1 ? '' : 's'} from “${list.name}” on all your devices.`,
+          confirmLabel: 'Delete',
+        });
+        if (ok) mutateList(api.lists.deleteChecked(list.identifier), { successMessage: 'Crossed-off items deleted' });
+      },
+    },
+    {
+      label: `Delete All Items${total ? ` (${total})` : ''}`,
+      destructive: true,
+      disabled: total === 0,
+      onClick: async () => {
+        const ok = await confirmDialog({
+          title: `Delete all items from “${list.name}”?`,
+          message: `This permanently removes all ${total} item${total === 1 ? '' : 's'} from the list on all your devices. The list itself is kept.`,
+          confirmLabel: 'Delete All',
+        });
+        if (ok) mutateList(api.lists.deleteAll(list.identifier), { successMessage: 'All items deleted' });
+      },
+    },
+    { separator: true },
+    { label: 'List Settings…', onClick: () => openListSettings(list.identifier) },
+  ]);
+}
+
+function openListSettings(listId) {
+  const list = state.lists.find((l) => l.identifier === listId);
+  if (!list) return;
+  const s = list.settings;
+
+  const toggle = (key, label, hint, on) => `
+    <label class="setting-row">
+      <span class="setting-text"><span class="setting-label">${label}</span>${hint ? `<span class="setting-hint">${hint}</span>` : ''}</span>
+      <input type="checkbox" class="switch" data-key="${key}" ${on ? 'checked' : ''} />
+    </label>`;
+
+  const groupPicker = s.categoryGroups.length > 1
+    ? `
+      <div class="settings-section">
+        <div class="settings-title">Categories</div>
+        <label class="setting-row">
+          <span class="setting-text"><span class="setting-label">Category set</span><span class="setting-hint">Which set of aisles this list is grouped by.</span></span>
+          <select class="setting-select" data-key="categoryGroupId">
+            ${s.categoryGroups.map((g) => `<option value="${esc(g.id)}" ${g.id === s.categoryGroupId ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}
+          </select>
+        </label>
+      </div>`
+    : '';
+
+  const overlay = openModal({
+    title: `${list.name} Settings`,
+    saveLabel: 'Done',
+    showCancel: false,
+    body: `
+      <div class="settings-section">
+        <div class="settings-title">Display</div>
+        ${toggle('hideCategories', 'Hide categories', 'Show one flat list instead of grouping by aisle.', s.hideCategories)}
+        ${toggle('hideCompleted', 'Hide crossed-off items', 'Crossed-off items stay on the list but are hidden.', s.hideCompleted)}
+      </div>
+      <div class="settings-section">
+        <div class="settings-title">Sort items</div>
+        <div class="seg seg-wide" data-key="sortOrder">
+          <button class="seg-btn ${s.sortOrder === 'manual' ? 'on' : ''}" data-value="manual">Manual</button>
+          <button class="seg-btn ${s.sortOrder === 'alphabetical' ? 'on' : ''}" data-value="alphabetical">Alphabetical</button>
+        </div>
+      </div>
+      ${groupPicker}
+      <div class="settings-section">
+        <div class="settings-title">AnyList apps</div>
+        ${toggle('groceryAutocomplete', 'Suggest common grocery items', 'Autocomplete from AnyList’s grocery catalog in the phone and web apps.', s.groceryAutocomplete)}
+      </div>
+      <p class="settings-foot">Changes save to your AnyList account right away and sync to your other devices.</p>
+    `,
+    onSave: (close) => close(),
+  });
+
+  const apply = async (key, value, revert) => {
+    try {
+      const updated = await api.lists.updateSetting(listId, key, value);
+      replaceList(updated);
+      if (state.view === 'lists') renderLists();
+    } catch (err) {
+      revert();
+      toast(err.message, true);
+    }
+  };
+
+  overlay.querySelectorAll('.switch').forEach((sw) => {
+    sw.addEventListener('change', () => {
+      const v = sw.checked;
+      apply(sw.dataset.key, v, () => { sw.checked = !v; });
     });
-    const editArea = row.querySelector('[data-act="edit"]');
-    if (editArea) editArea.addEventListener('click', () => openItemModal(list, item));
+  });
+  overlay.querySelectorAll('.setting-select').forEach((sel) => {
+    let prev = sel.value;
+    sel.addEventListener('change', () => {
+      const v = sel.value;
+      apply(sel.dataset.key, v, () => { sel.value = prev; }).then(() => { prev = sel.value; });
+    });
+  });
+  overlay.querySelectorAll('.seg[data-key="sortOrder"] .seg-btn').forEach((b) => {
+    b.addEventListener('click', () => {
+      const seg = b.parentElement;
+      const prevBtn = seg.querySelector('.seg-btn.on');
+      if (prevBtn === b) return;
+      seg.querySelectorAll('.seg-btn').forEach((x) => x.classList.toggle('on', x === b));
+      apply('sortOrder', b.dataset.value, () => {
+        seg.querySelectorAll('.seg-btn').forEach((x) => x.classList.toggle('on', x === prevBtn));
+      });
+    });
   });
 }
 
@@ -548,7 +938,12 @@ function renderRecipeDetail(r) {
   });
   $('#edit-recipe').addEventListener('click', () => openRecipeModal(r));
   $('#delete-recipe').addEventListener('click', async () => {
-    if (!confirm(`Delete "${r.name}"?`)) return;
+    const ok = await confirmDialog({
+      title: `Delete “${r.name}”?`,
+      message: 'This permanently removes the recipe from your AnyList account on all your devices.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
     try {
       await api.recipes.delete(r.identifier);
       state.recipes = state.recipes.filter((x) => x.identifier !== r.identifier);
@@ -783,40 +1178,139 @@ function openEventModal(existing, dateStr) {
   });
 }
 
-// ---- Modal -----------------------------------------------------------------
+// ---- Modal, confirm, popup menu --------------------------------------------
 
-function openModal({ title, body, onSave, extraButtons = [], wide = false }) {
+function openModal({
+  title, body, onSave, extraButtons = [], wide = false,
+  saveLabel = 'Save', showCancel = true, saveClass = 'btn btn-primary', onClose = null,
+}) {
   const root = $('#modal-root');
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.innerHTML = `
-    <div class="modal" style="${wide ? 'width:600px' : ''}">
+    <div class="modal" style="${wide ? 'width:600px' : ''}" role="dialog" aria-modal="true">
       <h3>${esc(title)}</h3>
       <div class="modal-body">${body}</div>
       <div class="modal-actions">
-        <div style="flex:1">${extraButtons.map((_, i) => `<button class="${extraButtons[i].class}" data-extra="${i}">${esc(extraButtons[i].label)}</button>`).join('')}</div>
-        <button class="btn" data-act="cancel">Cancel</button>
-        <button class="btn btn-primary" data-act="save">Save</button>
+        <div style="flex:1">${extraButtons.map((b, i) => `<button class="${b.class}" data-extra="${i}">${esc(b.label)}</button>`).join('')}</div>
+        ${showCancel ? '<button class="btn" data-act="cancel">Cancel</button>' : ''}
+        <button class="${saveClass}" data-act="save">${esc(saveLabel)}</button>
       </div>
     </div>`;
   root.appendChild(overlay);
 
-  const close = () => overlay.remove();
+  let closed = false;
+  const onEsc = (e) => {
+    if (e.key === 'Escape') close();
+  };
+  function close() {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', onEsc);
+    overlay.remove();
+    if (onClose) onClose();
+  }
+  document.addEventListener('keydown', onEsc);
+
   overlay.addEventListener('mousedown', (e) => {
     if (e.target === overlay) close();
   });
-  overlay.querySelector('[data-act="cancel"]').addEventListener('click', close);
+  const cancelBtn = overlay.querySelector('[data-act="cancel"]');
+  if (cancelBtn) cancelBtn.addEventListener('click', close);
   overlay.querySelector('[data-act="save"]').addEventListener('click', () => onSave(close));
   extraButtons.forEach((btn, i) => {
     overlay.querySelector(`[data-extra="${i}"]`).addEventListener('click', () => btn.onClick(close));
   });
-  const firstInput = overlay.querySelector('input, textarea, select');
+  const firstInput = overlay.querySelector('input:not([type="checkbox"]), textarea, select');
   if (firstInput) setTimeout(() => firstInput.focus(), 50);
-  document.addEventListener('keydown', function onEsc(e) {
-    if (e.key === 'Escape') {
-      close();
-      document.removeEventListener('keydown', onEsc);
-    }
+  return overlay;
+}
+
+/** Styled replacement for window.confirm(). Resolves true if confirmed. */
+function confirmDialog({ title, message, confirmLabel = 'OK', destructive = true }) {
+  return new Promise((resolve) => {
+    let answered = false;
+    const overlay = openModal({
+      title,
+      body: `<p class="confirm-msg">${esc(message)}</p>`,
+      saveLabel: confirmLabel,
+      saveClass: destructive ? 'btn btn-destructive' : 'btn btn-primary',
+      onSave: (close) => {
+        answered = true;
+        close();
+        resolve(true);
+      },
+      onClose: () => {
+        if (!answered) resolve(false);
+      },
+    });
+    // Like macOS: for destructive actions the safe choice (Cancel) gets focus,
+    // so a stray Return can't delete anything.
+    const btn = overlay.querySelector(destructive ? '[data-act="cancel"]' : '[data-act="save"]');
+    if (btn) setTimeout(() => btn.focus(), 50);
+  });
+}
+
+/**
+ * Small macOS-style popup menu. items: {label, onClick, disabled, destructive}
+ * or {separator: true}. pos: {x, y, alignRight?}.
+ */
+function openMenu(pos, items) {
+  closeMenus();
+  const menu = document.createElement('div');
+  menu.className = 'menu';
+  menu.setAttribute('role', 'menu');
+  menu.innerHTML = items
+    .map((it, i) =>
+      it.separator
+        ? '<div class="menu-sep"></div>'
+        : `<button class="menu-item ${it.destructive ? 'destructive' : ''}" data-i="${i}" role="menuitem" ${it.disabled ? 'disabled' : ''}>${esc(it.label)}</button>`
+    )
+    .join('');
+  document.body.appendChild(menu);
+
+  const { innerWidth: vw, innerHeight: vh } = window;
+  const r = menu.getBoundingClientRect();
+  let left = pos.alignRight ? pos.x - r.width : pos.x;
+  let top = pos.y;
+  left = Math.max(8, Math.min(left, vw - r.width - 8));
+  if (top + r.height > vh - 8) top = Math.max(8, pos.y - r.height);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+
+  menu.querySelectorAll('.menu-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = items[Number(btn.dataset.i)];
+      closeMenus();
+      if (item && item.onClick) item.onClick();
+    });
+  });
+
+  // Defer so the click that opened the menu doesn't immediately close it.
+  setTimeout(() => {
+    document.addEventListener('mousedown', outside);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('blur', closeMenus);
+    window.addEventListener('resize', closeMenus);
+  }, 0);
+  function outside(e) {
+    if (!menu.contains(e.target)) closeMenus();
+  }
+  function onKey(e) {
+    if (e.key === 'Escape') closeMenus();
+  }
+  menu._cleanup = () => {
+    document.removeEventListener('mousedown', outside);
+    document.removeEventListener('keydown', onKey);
+    window.removeEventListener('blur', closeMenus);
+    window.removeEventListener('resize', closeMenus);
+  };
+}
+
+function closeMenus() {
+  document.querySelectorAll('.menu').forEach((m) => {
+    if (m._cleanup) m._cleanup();
+    m.remove();
   });
 }
 

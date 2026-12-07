@@ -367,6 +367,133 @@ input, textarea, select {
 .toast.error { background: var(--danger); color: #fff; }
 @keyframes toastin { from { opacity: 0; transform: translateY(8px); } }
 
+/* ---- List toolbar: menu button, segmented tabs ---- */
+.btn-icon {
+  width: 32px; height: 30px; padding: 0; font-size: 18px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.tab-row { padding: 0 28px 4px; }
+.seg {
+  display: inline-flex; background: var(--bg-elevated); border: 1px solid var(--border);
+  border-radius: 8px; padding: 2px; gap: 2px;
+}
+.seg-btn {
+  padding: 4px 12px; border-radius: 6px; font-size: 13px; font-weight: 500;
+  color: var(--text-secondary); display: inline-flex; align-items: center; gap: 5px;
+}
+.seg-btn:hover { color: var(--text); }
+.seg-btn.on { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+.seg-count { font-size: 11px; opacity: 0.6; font-weight: 600; }
+.seg-wide { display: flex; }
+.seg-wide .seg-btn { flex: 1; justify-content: center; }
+.tab-hint { font-size: 12.5px; color: var(--text-secondary); padding: 12px 8px 4px; }
+
+/* ---- Favorites star, add chip, hidden note ---- */
+.star {
+  color: var(--text-secondary); font-size: 16px; padding: 0 4px; opacity: 0;
+  transition: opacity 0.12s, color 0.12s, transform 0.08s;
+}
+.item-row:hover .star, .star.on { opacity: 1; }
+.star.on { color: #ffb400; }
+.star:hover { color: #ffb400; }
+.add-chip {
+  width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0;
+  background: var(--accent); color: #fff; font-size: 15px; font-weight: 600; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.add-chip:hover { background: var(--accent-hover); }
+.add-chip.on-list { background: var(--bg-elevated); color: var(--green); border: 1px solid var(--border); cursor: default; }
+.hidden-note {
+  margin-top: 18px; padding: 10px 8px; font-size: 12.5px; color: var(--text-secondary);
+  display: flex; align-items: center; gap: 8px;
+}
+.link-btn { color: var(--accent); font-size: 12.5px; font-weight: 500; padding: 0; }
+.link-btn:hover { text-decoration: underline; }
+
+/* ---- Autocomplete ---- */
+.ac-wrap { position: relative; flex: 1; display: flex; }
+.ac-wrap input { flex: 1; width: 100%; }
+.ac-menu {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: var(--shadow); padding: 4px; max-height: 300px; overflow-y: auto;
+}
+.ac-option {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 7px 10px; border-radius: 6px; cursor: pointer;
+}
+.ac-option:hover, .ac-option.hl { background: var(--selected); }
+.ac-name mark { background: none; color: inherit; font-weight: 700; }
+.ac-source { font-size: 11px; color: var(--text-secondary); flex-shrink: 0; }
+
+/* ---- Popup menu ---- */
+.menu {
+  position: fixed; z-index: 150; min-width: 230px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: var(--shadow); padding: 5px; animation: fadein 0.1s ease;
+}
+.menu-item {
+  display: block; width: 100%; text-align: left; padding: 6px 10px;
+  border-radius: 6px; font-size: 13.5px;
+}
+.menu-item:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.menu-item.destructive { color: var(--danger); }
+.menu-item.destructive:hover:not(:disabled) { background: var(--danger); color: #fff; }
+.menu-item:disabled { opacity: 0.4; cursor: default; }
+.menu-sep { height: 1px; background: var(--border); margin: 5px 6px; }
+
+/* ---- Confirm + settings sheet ---- */
+.btn-destructive { background: var(--danger); color: #fff; border-color: transparent; }
+.btn-destructive:hover { filter: brightness(1.08); }
+.confirm-msg { color: var(--text-secondary); line-height: 1.45; }
+.settings-section { margin-bottom: 18px; }
+.settings-title {
+  font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;
+  color: var(--text-secondary); margin-bottom: 6px;
+}
+.setting-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 9px 12px; background: var(--bg-elevated); border-radius: 8px; margin-bottom: 6px;
+  cursor: pointer;
+}
+.setting-text { display: flex; flex-direction: column; gap: 2px; }
+.setting-label { font-weight: 500; }
+.setting-hint { font-size: 12px; color: var(--text-secondary); }
+.setting-select {
+  padding: 5px 8px; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--bg); color: var(--text); max-width: 200px;
+}
+.settings-foot { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+.switch {
+  appearance: none; -webkit-appearance: none; flex-shrink: 0;
+  width: 38px; height: 22px; border-radius: 11px; background: var(--border);
+  position: relative; cursor: pointer; transition: background 0.15s; outline: none;
+}
+.switch::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+  transition: transform 0.15s;
+}
+.switch:checked { background: var(--green); }
+.switch:checked::after { transform: translateX(16px); }
+.switch:focus-visible { box-shadow: 0 0 0 3px var(--selected); }
+
+/* ---- Window dragging ----
+   A full-width strip across the top of the window is always a drag handle
+   (like a native title bar), and every view's header is draggable too.
+   Anything interactive inside those areas opts back out with no-drag. */
+.window-drag-bar {
+  position: fixed; top: 0; left: 0; right: 0; height: 38px;
+  -webkit-app-region: drag; z-index: 40;
+}
+.main-header, .cal-header, .subpane-header, .brand, .titlebar-drag { -webkit-app-region: drag; }
+.main-header button, .main-header input, .main-header select, .main-header a,
+.cal-header button, .cal-header input, .cal-header select,
+.header-actions, .cal-nav, .back-link,
+.modal-overlay, .modal, .menu, #toast-root {
+  -webkit-app-region: no-drag;
+}
+
 /* ---- Polish: scrollbars, press feedback, focus ---- */
 ::-webkit-scrollbar { width: 11px; height: 11px; }
 ::-webkit-scrollbar-thumb {

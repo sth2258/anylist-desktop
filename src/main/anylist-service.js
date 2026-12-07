@@ -1,8 +1,55 @@
 'use strict';
 
+const crypto = require('crypto');
 const path = require('path');
 const { app } = require('electron');
+const FormData = require('form-data');
 const AnyList = require('anylist');
+const uuid = require('anylist/lib/uuid');
+
+const SORT_MANUAL = 'ALListItemSortOrderManual';
+const SORT_ALPHABETICAL = 'ALListItemSortOrderAlphabetical';
+
+/**
+ * Per-list settings this app can change, mapped to the PBListSettings field
+ * and the official handler ID the AnyList clients use for it. Handler IDs and
+ * the sort-order values are cross-checked against independent open-source
+ * AnyList clients (aioanylist, cosgroveb/al, printing-press anylist).
+ */
+const bool = (v) => Boolean(v);
+const LIST_SETTING_FIELDS = {
+  hideCategories: { field: 'shouldHideCategories', handler: 'set-should-hide-categories', toProto: bool },
+  hideCompleted: { field: 'shouldHideCompletedItems', handler: 'set-should-hide-completed-items', toProto: bool },
+  groceryAutocomplete: {
+    field: 'genericGroceryAutocompleteEnabled',
+    handler: 'set-generic-grocery-autocomplete-enabled',
+    toProto: bool,
+  },
+  sortOrder: {
+    field: 'listItemSortOrder',
+    handler: 'set-list-item-sort-order',
+    toProto: (v) => {
+      if (v === 'alphabetical') return SORT_ALPHABETICAL;
+      if (v === 'manual') return SORT_MANUAL;
+      throw new Error(`Unsupported sort order: ${v}`);
+    },
+  },
+  categoryGroupId: {
+    field: 'listCategoryGroupId',
+    handler: 'set-list-category-group-id',
+    toProto: (v) => {
+      if (!v || typeof v !== 'string') throw new Error('A category set is required.');
+      return v;
+    },
+  },
+};
+
+/** POST an encoded *OperationList to an AnyList data endpoint. */
+async function postOperations(any, endpoint, operationList) {
+  const form = new FormData();
+  form.append('operations', operationList.toBuffer());
+  await any.client.post(endpoint, { body: form });
+}
 
 /**
  * Thin wrapper around the `anylist` library that owns a single authenticated
@@ -81,7 +128,12 @@ class AnyListService {
   _enrichLists() {
     const any = this.any;
     const meta = buildCategoryMeta(any._userData);
-    return (any.lists || []).map((list) => enrichList(list, meta[list.identifier]));
+    return (any.lists || []).map((list) =>
+      enrichList(list, meta[list.identifier], {
+        favorites: any.getFavoriteItemsByListId(list.identifier),
+        recent: any.getRecentItemsByListId(list.identifier),
+      })
+    );
   }
 
   _enrichOne(listId) {
@@ -163,6 +215,142 @@ class AnyListService {
     return this._enrichOne(list.identifier);
   }
 
+  /**
+   * Delete items in bulk, the way the official apps do it: one
+   * `bulk-remove-list-items` operation carrying every item to remove.
+   * @param {'checked'|'all'} which
+   */
+  async deleteItems({ listId, which }) {
+    const any = this._ensure();
+    const list = any.getListById(listId);
+    if (!list) throw new Error('List not found.');
+
+    const doomed = which === 'all' ? list.items.slice() : list.items.filter((i) => i.checked);
+    if (!doomed.length) return this._enrichOne(listId);
+
+    const userId = this._currentUserId();
+    const op = new any.protobuf.PBListOperation({
+      metadata: { operationId: uuid(), handlerId: 'bulk-remove-list-items', userId },
+      listId,
+      list: new any.protobuf.ShoppingList({
+        identifier: listId,
+        items: doomed.map((i) => i._encode()),
+      }),
+    });
+    await postOperations(any, 'data/shopping-lists/update',
+      new any.protobuf.PBListOperationList({ operations: [op] }));
+
+    const gone = new Set(doomed.map((i) => i.identifier));
+    list.items = list.items.filter((i) => !gone.has(i.identifier));
+    return this._enrichOne(listId);
+  }
+
+  // ---- Favorites -----------------------------------------------------------
+  // Each shopping list has a companion "favorites" starter list. Writes go
+  // through the library's own favorites path (`add-item` / `remove-item` on
+  // data/starter-lists/update), which matches the official web client.
+
+  _favoritesList(listId) {
+    const fav = this.any.getFavoriteItemsByListId(listId);
+    if (!fav) throw new Error('This list has no favorites yet — add one in the AnyList app first.');
+    return fav;
+  }
+
+  async addFavorite({ listId, name }) {
+    const any = this._ensure();
+    if (!any.getListById(listId)) throw new Error('List not found.');
+    const fav = this._favoritesList(listId);
+    const clean = normalizeItemName(name);
+    if (!clean) throw new Error('Item name is required.');
+    const exists = fav.items.some((i) => (i.name || '').toLowerCase() === clean.toLowerCase());
+    if (!exists) {
+      await fav.addItem(any.createItem({ name: clean }), true);
+    }
+    return this._enrichOne(listId);
+  }
+
+  async removeFavorite({ listId, name }) {
+    const any = this._ensure();
+    if (!any.getListById(listId)) throw new Error('List not found.');
+    const fav = this._favoritesList(listId);
+    const target = (name || '').toLowerCase();
+    const matches = fav.items.filter((i) => (i.name || '').toLowerCase() === target);
+    for (const item of matches) {
+      await fav.removeItem(item, true);
+    }
+    return this._enrichOne(listId);
+  }
+
+  // ---- List settings -------------------------------------------------------
+
+  /**
+   * Change one per-list setting. Sends a partial PBListSettings (identity +
+   * timestamp + the changed field) with the field's official handler, then
+   * mirrors the change into the cached user-data so the UI reflects it.
+   */
+  async updateListSetting({ listId, key, value }) {
+    const any = this._ensure();
+    const spec = LIST_SETTING_FIELDS[key];
+    if (!spec) throw new Error(`Unknown list setting: ${key}`);
+    if (!any.getListById(listId)) throw new Error('List not found.');
+
+    const protoValue = spec.toProto(value);
+    const settings = this._ensureListSettings(listId);
+
+    const partial = {
+      identifier: settings.identifier,
+      userId: settings.userId,
+      listId: settings.listId || listId,
+      [spec.field]: protoValue,
+    };
+    if (settings.timestamp != null) partial.timestamp = settings.timestamp;
+
+    const op = new any.protobuf.PBListSettingsOperation({
+      metadata: { operationId: uuid(), handlerId: spec.handler, userId: settings.userId },
+      updatedSettings: new any.protobuf.PBListSettings(partial),
+    });
+    await postOperations(any, 'data/list-settings/update',
+      new any.protobuf.PBListSettingsOperationList({ operations: [op] }));
+
+    settings[spec.field] = protoValue;
+    return this._enrichOne(listId);
+  }
+
+  /** The signed-in user's ID, taken from their own per-list settings records. */
+  _currentUserId() {
+    const all = this.any?._userData?.listSettingsResponse?.settings || [];
+    const withUser = all.find((s) => s.userId);
+    return withUser ? withUser.userId : undefined;
+  }
+
+  /**
+   * Return the cached settings record for a list, creating one (locally) if the
+   * account doesn't have one yet. New records use the official client's
+   * identifier scheme: md5(userId + "-" + listId).
+   */
+  _ensureListSettings(listId) {
+    const raw = this.any._userData;
+    if (!raw.listSettingsResponse) raw.listSettingsResponse = { settings: [] };
+    if (!raw.listSettingsResponse.settings) raw.listSettingsResponse.settings = [];
+    const all = raw.listSettingsResponse.settings;
+
+    let settings = all.find((s) => s.listId === listId);
+    if (settings) return settings;
+
+    const userId = this._currentUserId();
+    if (!userId) {
+      throw new Error("Couldn't determine your AnyList user ID to save this setting.");
+    }
+    settings = {
+      identifier: crypto.createHash('md5').update(`${userId}-${listId}`).digest('hex'),
+      userId,
+      listId,
+      timestamp: null,
+    };
+    all.push(settings);
+    return settings;
+  }
+
   // ---- Recipes -------------------------------------------------------------
 
   async getRecipes() {
@@ -239,6 +427,7 @@ function serializeItem(item) {
     details: item.details || '',
     quantity: item.quantity || '',
     checked: Boolean(item.checked),
+    sortIndex: typeof item.manualSortIndex === 'number' ? item.manualSortIndex : null,
   };
 }
 
@@ -280,8 +469,9 @@ function buildCategoryMeta(raw) {
       .map((g) => g.categoryGroup)
       .filter(Boolean);
 
-    const activeGroupId = settings && settings.listCategoryGroupId;
-    const group = groups.find((g) => g.identifier === activeGroupId) || groups[0];
+    const savedGroupId = settings && settings.listCategoryGroupId;
+    const group = groups.find((g) => g.identifier === savedGroupId) || groups[0];
+    const activeGroupId = group ? group.identifier : null;
 
     const categoriesById = {};
     let order = [];
@@ -317,6 +507,14 @@ function buildCategoryMeta(raw) {
       order,
       hideCategories: Boolean(settings && settings.shouldHideCategories),
       hideCompleted: Boolean(settings && settings.shouldHideCompletedItems),
+      settings: {
+        hideCategories: Boolean(settings && settings.shouldHideCategories),
+        hideCompleted: Boolean(settings && settings.shouldHideCompletedItems),
+        sortOrder: settings && settings.listItemSortOrder === SORT_ALPHABETICAL ? 'alphabetical' : 'manual',
+        groceryAutocomplete: Boolean(settings && settings.genericGroceryAutocompleteEnabled),
+        categoryGroupId: activeGroupId,
+        categoryGroups: groups.map((g) => ({ id: g.identifier, name: g.name || 'Categories' })),
+      },
     };
   }
 
@@ -347,8 +545,34 @@ function resolveItemCategory(item, activeGroupId, categoriesById, userCatByMatch
   return null; // uncategorized
 }
 
-function enrichList(list, meta) {
+function serializeStarterItem(item) {
+  return {
+    identifier: item.identifier,
+    name: item.name || '',
+    quantity: item.quantity || '',
+    details: item.details || '',
+  };
+}
+
+const RECENT_LIMIT = 40;
+
+function enrichList(list, meta, extras = {}) {
   const m = meta || {};
+  const favList = extras.favorites;
+  const favorites = favList
+    ? favList.items.filter((i) => i.name).map(serializeStarterItem)
+        .sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+  // Keep AnyList's own order for recent items; drop blanks and repeated names.
+  const seen = new Set();
+  const recent = [];
+  for (const it of extras.recent || []) {
+    const key = (it.name || '').toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    recent.push(serializeStarterItem(it));
+    if (recent.length >= RECENT_LIMIT) break;
+  }
   const itemCategory = m.itemCategory || {};
   const items = (list.items || []).map((it) => {
     const cat = itemCategory[it.identifier] || null;
@@ -365,6 +589,17 @@ function enrichList(list, meta) {
     categoryOrder: m.order || [],
     hideCategories: Boolean(m.hideCategories),
     hideCompleted: Boolean(m.hideCompleted),
+    favorites,
+    recent,
+    canFavorite: Boolean(favList),
+    settings: m.settings || {
+      hideCategories: false,
+      hideCompleted: false,
+      sortOrder: 'manual',
+      groceryAutocomplete: false,
+      categoryGroupId: null,
+      categoryGroups: [],
+    },
   };
 }
 

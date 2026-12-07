@@ -155,6 +155,10 @@ function registerIpc() {
   ipcMain.handle('items:update', wrap((payload) => service.updateItem(payload)));
   ipcMain.handle('items:remove', wrap((payload) => service.removeItem(payload)));
   ipcMain.handle('lists:uncheckAll', wrap((payload) => service.uncheckAll(payload)));
+  ipcMain.handle('lists:deleteItems', wrap((payload) => service.deleteItems(payload)));
+  ipcMain.handle('lists:updateSetting', wrap((payload) => service.updateListSetting(payload)));
+  ipcMain.handle('favorites:add', wrap((payload) => service.addFavorite(payload)));
+  ipcMain.handle('favorites:remove', wrap((payload) => service.removeFavorite(payload)));
 
   ipcMain.handle('recipes:getAll', wrap(() => service.getRecipes()));
   ipcMain.handle('recipes:save', wrap((dto) => service.saveRecipe(dto)));
