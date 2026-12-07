@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('anylist', {
     add: (listId, name, quantity, details) => invoke('items:add', { listId, name, quantity, details }),
     update: (listId, itemId, changes) => invoke('items:update', { listId, itemId, changes }),
     remove: (listId, itemId) => invoke('items:remove', { listId, itemId }),
+    setCategory: (listId, itemId, categoryId) => invoke('items:setCategory', { listId, itemId, categoryId }),
   },
   recipes: {
     getAll: () => invoke('recipes:getAll'),

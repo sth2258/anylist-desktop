@@ -154,6 +154,7 @@ function registerIpc() {
   ipcMain.handle('items:add', wrap((payload) => service.addItem(payload)));
   ipcMain.handle('items:update', wrap((payload) => service.updateItem(payload)));
   ipcMain.handle('items:remove', wrap((payload) => service.removeItem(payload)));
+  ipcMain.handle('items:setCategory', wrap((payload) => service.setItemCategory(payload)));
   ipcMain.handle('lists:uncheckAll', wrap((payload) => service.uncheckAll(payload)));
   ipcMain.handle('lists:deleteItems', wrap((payload) => service.deleteItems(payload)));
   ipcMain.handle('lists:updateSetting', wrap((payload) => service.updateListSetting(payload)));

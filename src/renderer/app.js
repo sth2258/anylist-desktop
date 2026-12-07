@@ -499,6 +499,10 @@ function wireListsView(list) {
       mutateList(api.items.remove(list.identifier, itemId));
     });
     row.querySelector('[data-act="edit"]').addEventListener('click', () => openItemModal(list, item));
+    row.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      openItemMenu(list, item, { x: e.clientX, y: e.clientY });
+    });
   });
 
   // Favorites / Recent rows
@@ -660,6 +664,46 @@ function wireAddBar(list) {
   $('#add-item-btn').addEventListener('click', () => submit());
 }
 
+// ---- Item context menu -----------------------------------------------------
+
+function openItemMenu(list, item, pos) {
+  const fav = isFavorite(list, item.name);
+  const items = [
+    { label: 'Edit…', onClick: () => openItemModal(list, item) },
+    {
+      label: item.checked ? 'Uncross' : 'Cross Off',
+      onClick: () => mutateList(api.items.update(list.identifier, item.identifier, { checked: !item.checked })),
+    },
+  ];
+  if (list.canFavorite) {
+    items.push({
+      label: fav ? 'Remove from Favorites' : 'Add to Favorites',
+      onClick: () => mutateList(fav
+        ? api.favorites.remove(list.identifier, item.name)
+        : api.favorites.add(list.identifier, item.name)),
+    });
+  }
+  if (list.categories.length) {
+    items.push({ separator: true }, { header: 'Move to Category' });
+    for (const c of list.categories) {
+      const current = c.id === item.categoryId;
+      items.push({
+        label: c.name,
+        checked: current,
+        disabled: current,
+        onClick: () => mutateList(api.items.setCategory(list.identifier, item.identifier, c.id), {
+          successMessage: `Moved ${item.name} to ${c.name}`,
+        }),
+      });
+    }
+  }
+  items.push(
+    { separator: true },
+    { label: 'Delete', destructive: true, onClick: () => mutateList(api.items.remove(list.identifier, item.identifier)) }
+  );
+  openMenu(pos, items);
+}
+
 // ---- List menu, confirmations, settings ------------------------------------
 
 function openListMenu(list, pos) {
@@ -800,13 +844,25 @@ function replaceList(updated) {
   if (idx >= 0) state.lists[idx] = updated;
 }
 
+function categoryOptions(list, currentId) {
+  const known = list.categories.some((c) => c.id === currentId);
+  return [
+    known ? '' : '<option value="" selected disabled>Choose a category…</option>',
+    ...list.categories.map(
+      (c) => `<option value="${esc(c.id)}" ${c.id === currentId ? 'selected' : ''}>${esc(c.name)}</option>`
+    ),
+  ].join('');
+}
+
 function openItemModal(list, item) {
+  const hasCategories = list.categories.length > 0;
   openModal({
     title: 'Edit Item',
     body: `
       <div class="field"><label>Name</label><input id="m-name" value="${esc(item.name)}" /></div>
       <div class="field-row">
         <div class="field"><label>Quantity</label><input id="m-qty" value="${esc(item.quantity)}" /></div>
+        ${hasCategories ? `<div class="field"><label>Category</label><select id="m-category">${categoryOptions(list, item.categoryId)}</select></div>` : ''}
       </div>
       <div class="field"><label>Details</label><textarea id="m-details" rows="2">${esc(item.details)}</textarea></div>
     `,
@@ -827,13 +883,28 @@ function openItemModal(list, item) {
       },
     ],
     onSave: async (close) => {
+      const changes = {};
+      const name = $('#m-name').value.trim();
+      const quantity = $('#m-qty').value.trim();
+      const details = $('#m-details').value.trim();
+      if (!name) {
+        toast('Name is required', true);
+        return;
+      }
+      if (name !== item.name) changes.name = name;
+      if (quantity !== (item.quantity || '')) changes.quantity = quantity;
+      if (details !== (item.details || '')) changes.details = details;
+      const catEl = $('#m-category');
+      const categoryId = catEl && catEl.value ? catEl.value : null;
       try {
-        const updated = await api.items.update(list.identifier, item.identifier, {
-          name: $('#m-name').value.trim(),
-          quantity: $('#m-qty').value.trim(),
-          details: $('#m-details').value.trim(),
-        });
-        replaceList(updated);
+        let updated = null;
+        if (Object.keys(changes).length) {
+          updated = await api.items.update(list.identifier, item.identifier, changes);
+        }
+        if (categoryId && categoryId !== item.categoryId) {
+          updated = await api.items.setCategory(list.identifier, item.identifier, categoryId);
+        }
+        if (updated) replaceList(updated);
         close();
         renderLists();
       } catch (err) {
@@ -1272,11 +1343,11 @@ function openMenu(pos, items) {
   menu.className = 'menu';
   menu.setAttribute('role', 'menu');
   menu.innerHTML = items
-    .map((it, i) =>
-      it.separator
-        ? '<div class="menu-sep"></div>'
-        : `<button class="menu-item ${it.destructive ? 'destructive' : ''}" data-i="${i}" role="menuitem" ${it.disabled ? 'disabled' : ''}>${esc(it.label)}</button>`
-    )
+    .map((it, i) => {
+      if (it.separator) return '<div class="menu-sep"></div>';
+      if (it.header) return `<div class="menu-header">${esc(it.header)}</div>`;
+      return `<button class="menu-item ${it.destructive ? 'destructive' : ''} ${it.checked ? 'checked' : ''}" data-i="${i}" role="menuitem" ${it.disabled ? 'disabled' : ''}>${it.checked ? '<span class="menu-check">✓</span>' : ''}${esc(it.label)}</button>`;
+    })
     .join('');
   document.body.appendChild(menu);
 

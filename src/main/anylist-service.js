@@ -44,6 +44,23 @@ const LIST_SETTING_FIELDS = {
   },
 };
 
+// Namespace the official clients use to derive an item's per-category-group
+// assignment ID: uuid5(namespace, categoryGroupId), as compact hex. Cross-checked
+// against aioanylist and cosgroveb/al.
+const CATEGORY_ASSIGNMENT_NAMESPACE = '08e5c5bdcd694454a1ffd611b6d9abc0';
+
+/** RFC 4122 UUIDv5 as 32 lowercase hex chars (AnyList's compact form). */
+function uuid5Hex(name, namespaceHex) {
+  const hash = crypto.createHash('sha1')
+    .update(Buffer.from(namespaceHex, 'hex'))
+    .update(String(name), 'utf8')
+    .digest();
+  const b = Buffer.from(hash.subarray(0, 16));
+  b[6] = (b[6] & 0x0f) | 0x50; // version 5
+  b[8] = (b[8] & 0x3f) | 0x80; // RFC 4122 variant
+  return b.toString('hex');
+}
+
 /** POST an encoded *OperationList to an AnyList data endpoint. */
 async function postOperations(any, endpoint, operationList) {
   const form = new FormData();
@@ -251,6 +268,93 @@ class AnyListService {
     const gone = new Set(doomed.map((i) => i.identifier));
     list.items = list.items.filter((i) => !gone.has(i.identifier));
     return this._enrichOne(listId);
+  }
+
+  // ---- Item category -------------------------------------------------------
+
+  /**
+   * Move an item to a category in the list's active category set, using the
+   * official `update-list-item-category-assignment` operation. Like the
+   * official clients, it sends the complete item; we start from AnyList's own
+   * full record (so fields this app doesn't model, like prices or photos,
+   * aren't wiped) and overlay any local edits.
+   */
+  async setItemCategory({ listId, itemId, categoryId }) {
+    const any = this._ensure();
+    const list = any.getListById(listId);
+    if (!list) throw new Error('List not found.');
+    const item = list.getItemById(itemId);
+    if (!item) throw new Error('Item not found.');
+
+    const group = this._activeCategoryGroup(listId);
+    if (!group) throw new Error("This list doesn't use categories.");
+    if (!(group.categories || []).some((c) => c.identifier === categoryId)) {
+      throw new Error('That category is not in this list’s category set.');
+    }
+
+    const pb = any.protobuf;
+    const rawList = this._rawList(listId);
+    const rawItem = rawList && (rawList.items || []).find((i) => i.identifier === itemId);
+
+    // Start from the full server record when we have it, else from the item.
+    const full = rawItem ? pb.ListItem.decode(rawItem.toBuffer()) : pb.ListItem.decode(item._encode().toBuffer());
+
+    // Overlay fields this app may have changed since the record was fetched.
+    // (protobufjs needs null, not undefined, for an empty optional field.)
+    full.name = item.name ?? full.name ?? null;
+    full.details = item.details ?? null;
+    full.checked = Boolean(item.checked);
+    const rawQty = full.quantityPb?.amount ?? full.deprecatedQuantity ?? null;
+    if (item.quantity && String(item.quantity) !== String(rawQty)) {
+      full.quantityPb = new pb.PBItemQuantity({ amount: String(item.quantity) });
+    }
+
+    const assignmentId = uuid5Hex(group.identifier, CATEGORY_ASSIGNMENT_NAMESPACE);
+    // One assignment per category set: drop anything already filed under this
+    // set (whatever its ID), keep assignments for the list's other sets.
+    const others = (full.categoryAssignments || []).filter(
+      (a) => a.identifier !== assignmentId && a.categoryGroupId !== group.identifier
+    );
+    full.categoryAssignments = [
+      ...others,
+      new pb.PBListItemCategoryAssignment({
+        identifier: assignmentId,
+        categoryGroupId: group.identifier,
+        categoryId,
+      }),
+    ];
+
+    const op = new pb.PBListOperation({
+      metadata: { operationId: uuid(), handlerId: 'update-list-item-category-assignment', userId: this._currentUserId() },
+      listId,
+      listItemId: itemId,
+      listItem: full,
+    });
+    await postOperations(any, 'data/shopping-lists/update',
+      new pb.PBListOperationList({ operations: [op] }));
+
+    // Mirror into the cached record so the item regroups immediately.
+    if (rawItem) {
+      rawItem.categoryAssignments = full.categoryAssignments;
+    } else if (rawList) {
+      rawList.items = [...(rawList.items || []), full];
+    }
+    return this._enrichOne(listId);
+  }
+
+  _rawList(listId) {
+    const lists = this.any?._userData?.shoppingListsResponse?.newLists || [];
+    return lists.find((l) => l.identifier === listId);
+  }
+
+  /** The category group the list currently displays (saved choice, else first). */
+  _activeCategoryGroup(listId) {
+    const raw = this.any._userData;
+    const resp = (raw?.shoppingListsResponse?.listResponses || []).find((r) => r.listId === listId);
+    const groups = ((resp && resp.categoryGroupResponses) || []).map((g) => g.categoryGroup).filter(Boolean);
+    const settings = (raw?.listSettingsResponse?.settings || []).find((s) => s.listId === listId);
+    const saved = settings && settings.listCategoryGroupId;
+    return groups.find((g) => g.identifier === saved) || groups[0] || null;
   }
 
   // ---- Favorites -----------------------------------------------------------
@@ -523,6 +627,13 @@ function buildCategoryMeta(raw) {
         categoryGroupId: activeGroupId,
         categoryGroups: groups.map((g) => ({ id: g.identifier, name: g.name || 'Categories' })),
       },
+      // Categories of the active set, in aisle order (for "move to category").
+      categories: [
+        ...order.filter((cid) => categoriesById[cid]).map((cid) => categoriesById[cid]),
+        ...Object.values(categoriesById)
+          .filter((c) => !order.includes(c.id))
+          .sort((a, b) => a.sortIndex - b.sortIndex),
+      ].map((c) => ({ id: c.id, name: c.name })),
     };
   }
 
@@ -600,6 +711,7 @@ function enrichList(list, meta, extras = {}) {
     favorites,
     recent,
     canFavorite: Boolean(favList),
+    categories: m.categories || [],
     settings: m.settings || {
       hideCategories: false,
       hideCompleted: false,

@@ -215,11 +215,11 @@ input, textarea, select {
 /* ---- Add item bar ---- */
 .add-bar { padding: 4px 28px 14px; display: flex; gap: 8px; }
 .add-bar input {
-  flex: 1; padding: 9px 13px; border: 1px solid var(--border);
+  flex: 1; min-width: 0; padding: 9px 13px; border: 1px solid var(--border);
   border-radius: var(--radius); background: var(--bg-elevated); color: var(--text); outline: none;
 }
 .add-bar input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--selected); }
-.add-bar input.qty { flex: 0 0 90px; }
+.add-bar input.qty { flex: 0 0 90px; width: 90px; }
 
 /* ---- Items ---- */
 .items { padding: 0 20px 40px; }
@@ -411,7 +411,7 @@ input, textarea, select {
 .link-btn:hover { text-decoration: underline; }
 
 /* ---- Autocomplete ---- */
-.ac-wrap { position: relative; flex: 1; display: flex; }
+.ac-wrap { position: relative; flex: 1; min-width: 0; display: flex; }
 .ac-wrap input { flex: 1; width: 100%; }
 .ac-menu {
   position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30;
@@ -441,6 +441,14 @@ input, textarea, select {
 .menu-item.destructive:hover:not(:disabled) { background: var(--danger); color: #fff; }
 .menu-item:disabled { opacity: 0.4; cursor: default; }
 .menu-sep { height: 1px; background: var(--border); margin: 5px 6px; }
+.menu { max-height: calc(100vh - 16px); overflow-y: auto; }
+.menu-header {
+  padding: 5px 10px 3px; font-size: 11px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.5px; color: var(--text-secondary);
+}
+.menu-item { position: relative; padding-left: 24px; }
+.menu-check { position: absolute; left: 8px; font-size: 12px; }
+.menu-item.checked:disabled { opacity: 1; color: var(--accent); font-weight: 600; }
 
 /* ---- Confirm + settings sheet ---- */
 .btn-destructive { background: var(--danger); color: #fff; border-color: transparent; }
