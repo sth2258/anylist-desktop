@@ -93,8 +93,13 @@ class AnyListService {
     const list = any.getListById(listId);
     if (!list) throw new Error('List not found.');
 
-    // Mirror official clients: reuse an existing (checked-off) item if present.
-    const existing = list.getItemByName(name);
+    // Normalize the name the way the official apps do (capitalize each word).
+    name = normalizeItemName(name);
+
+    // Mirror official clients: reuse an existing item if present (case-insensitive).
+    const existing = list.items.find(
+      (i) => (i.name || '').toLowerCase() === name.toLowerCase()
+    );
     if (existing) {
       let changed = false;
       if (existing.checked) {
@@ -207,6 +212,21 @@ class AnyListService {
     await event.delete();
     return true;
   }
+}
+
+// ---- Helpers ---------------------------------------------------------------
+
+// Capitalize the first letter of each word, like the AnyList mobile apps do when
+// you add an item (e.g. "cream cheese" -> "Cream Cheese"). The rest of each word
+// is left as typed so acronyms/units (UHT, 2%) are preserved.
+function normalizeItemName(name) {
+  if (!name) return name;
+  return String(name)
+    .trim()
+    .replace(/\s+/g, ' ')
+    .split(' ')
+    .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : w))
+    .join(' ');
 }
 
 // ---- Serialization helpers -------------------------------------------------

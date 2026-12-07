@@ -333,7 +333,6 @@ function renderLists() {
     const quantity = qtyEl.value.trim();
     nameEl.value = '';
     qtyEl.value = '';
-    nameEl.focus();
     try {
       const updated = await api.items.add(list.identifier, name, quantity, '');
       replaceList(updated);
@@ -341,6 +340,10 @@ function renderLists() {
     } catch (err) {
       toast(err.message, true);
     }
+    // renderLists() rebuilds the DOM, so re-focus the fresh input to keep
+    // adding items without clicking back into the box.
+    const freshName = $('#add-item-name');
+    if (freshName) freshName.focus();
   };
   $('#add-item-btn').addEventListener('click', addItem);
   $('#add-item-name').addEventListener('keydown', (e) => {
